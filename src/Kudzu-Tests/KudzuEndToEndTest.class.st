@@ -1,0 +1,280 @@
+"
+I run whole agent turns against a scripted stand-in for the Anthropic Messages API, served by Zinc on a free local port, so the real HTTP client, JSON encoding, agent loop, tools and jobs all take part.
+
+Each entry of my script is a block that takes the decoded request body and answers the content blocks of the model's reply. I also check every request the way the real API would: headers, model, tools, alternating roles, the cache breakpoint, and that every tool_use is answered by a tool_result.
+"
+Class {
+	#name : 'KudzuEndToEndTest',
+	#superclass : 'TestCase',
+	#instVars : [
+		'server',
+		'agent',
+		'script',
+		'requests',
+		'events'
+	],
+	#category : 'Kudzu-Tests',
+	#package : 'Kudzu-Tests'
+}
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> assertWellFormed: aRequest [
+	"Check one request the way the Messages API would."
+
+	| body messages roles breakpoints |
+	self assert: aRequest uri pathPrintString equals: '/v1/messages'.
+	self assert: (aRequest headers at: 'x-api-key') equals: 'sk-test'.
+	self
+		assert: (aRequest headers at: 'anthropic-version')
+		equals: '2023-06-01'.
+	body := self bodyOf: aRequest.
+	self assert: (body at: 'model') equals: agent client model.
+	self assert: (body at: 'max_tokens') isInteger.
+	self deny: ((self systemTextOf: body) includes: Character cr).
+	self assert: (((body at: 'tools') collect: [ :tool | tool at: 'name' ])
+			 includesAll: #( 'eval' 'stack' 'frame' 'restart_frame' )).
+	(body at: 'tools') do: [ :tool |
+		self assert: ((tool at: 'input_schema') at: 'type') equals: 'object' ].
+	messages := body at: 'messages'.
+	roles := messages collect: [ :message | message at: 'role' ].
+	self assert: roles first equals: 'user'.
+	roles overlappingPairsDo: [ :a :b | self deny: a equals: b ].
+	self assert:
+		((messages last at: 'content') last includesKey: 'cache_control').
+	breakpoints := (messages flatCollect: [ :message |
+		                (message at: 'content') isString
+			                ifTrue: [ #(  ) ]
+			                ifFalse: [ message at: 'content' ] ]) count: [ :block |
+		               block includesKey: 'cache_control' ].
+	self assert: breakpoints equals: 1.
+	messages withIndexDo: [ :message :index |
+		(message at: 'role') = 'assistant' ifTrue: [
+			| asked answered |
+			asked := ((message at: 'content') select: [ :block |
+				          (block at: 'type') = 'tool_use' ]) collect: [ :block |
+				         block at: 'id' ].
+			answered := index < messages size
+				            ifTrue: [
+					            (((messages at: index + 1) at: 'content') select: [
+						             :block | (block at: 'type') = 'tool_result' ])
+						            collect: [ :block | block at: 'tool_use_id' ] ]
+				            ifFalse: [ #(  ) ].
+			self assert: answered asSet equals: asked asSet ] ]
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> bodyOf: aRequest [
+
+	^ STONJSON fromString: aRequest contents
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> eventsOfKind: aSymbol [
+
+	^ (events select: [ :each | each key = aSymbol ]) collect: [ :each |
+		  each value ]
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> frameNumberOf: aString in: aStack [
+	"Answer the number of the frame whose line in aStack mentions aString."
+
+	| line |
+	line := aStack lines detect: [ :each | each includesSubstring: aString ].
+	^ (line copyUpTo: $.) trimBoth asInteger
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> lastToolResultsOf: aBody [
+
+	^ ((aBody at: 'messages') last at: 'content') select: [ :block |
+		  (block at: 'type') = 'tool_result' ]
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> respondTo: aRequest [
+
+	| body content reply |
+	requests add: aRequest.
+	body := self bodyOf: aRequest.
+	script isEmpty ifTrue: [
+		^ self respondWithError: 'The test script has no more replies.' ].
+	content := script removeFirst value: body.
+	reply := Dictionary new
+		         at: 'id' put: 'msg_' , requests size printString;
+		         at: 'type' put: 'message';
+		         at: 'role' put: 'assistant';
+		         at: 'model' put: (body at: 'model');
+		         at: 'content' put: content;
+		         at: 'stop_reason' put: ((content anySatisfy: [ :block |
+					   (block at: 'type') = 'tool_use' ])
+				          ifTrue: [ 'tool_use' ]
+				          ifFalse: [ 'end_turn' ]);
+		         yourself.
+	^ ZnResponse ok: (ZnEntity
+			   with: (STONJSON toString: reply)
+			   type: ZnMimeType applicationJson)
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> respondWithError: aString [
+
+	| response |
+	response := ZnResponse statusCode: 400.
+	response entity: (ZnEntity
+			 with: (STONJSON toString: (Dictionary new
+						   at: 'type' put: 'error';
+						   at: 'error' put: (Dictionary new
+								    at: 'type' put: 'invalid_request_error';
+								    at: 'message' put: aString;
+								    yourself);
+						   yourself))
+			 type: ZnMimeType applicationJson).
+	^ response
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> restoreTarget [
+
+	KudzuTestTarget compile: 'compute
+
+	^ 1 / 0' classified: 'computing'
+]
+
+{ #category : 'running' }
+KudzuEndToEndTest >> setUp [
+
+	super setUp.
+	requests := OrderedCollection new.
+	script := OrderedCollection new.
+	events := OrderedCollection new.
+	server := ZnServer on: 0.
+	server onRequestRespond: [ :request | self respondTo: request ].
+	server start.
+	agent := KudzuAgent new.
+	agent client
+		baseUrl: 'http://127.0.0.1:' , server port printString;
+		apiKey: 'sk-test'.
+	agent addListener: [ :kind :text | events add: kind -> text ]
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> systemTextOf: aBody [
+
+	| system |
+	system := aBody at: 'system'.
+	^ system isString
+		  ifTrue: [ system ]
+		  ifFalse: [ '' join: (system collect: [ :block | block at: 'text' ]) ]
+]
+
+{ #category : 'running' }
+KudzuEndToEndTest >> tearDown [
+
+	agent reset.
+	server stop.
+	self restoreTarget.
+	super tearDown
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> text: aString [
+
+	^ Dictionary new
+		  at: 'type' put: 'text';
+		  at: 'text' put: aString;
+		  yourself
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testApiErrorEndsTurn [
+
+	server onRequestRespond: [ :request |
+		requests add: request.
+		self respondWithError: 'messages: something is wrong' ].
+	agent runTurn: 'Hello'.
+	self assert: requests size equals: 1.
+	self assert: ((self eventsOfKind: #error) anySatisfy: [ :text |
+			 (text includesSubstring: 'HTTP 400') and: [
+				 text includesSubstring: 'something is wrong' ] ]).
+	self deny: agent isBusy
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testFixAndContinue [
+	"The model runs broken code, looks at the parked stack, recompiles the broken method and restarts its frame, so the original job finishes with the fixed value."
+
+	| frame |
+	script
+		add: [ :body |
+			{
+				(self text: 'Let me run it.').
+				(self toolUse: 1 name: 'eval' input: { ('code' -> 'KudzuTestTarget new answer') }) } ];
+		add: [ :body |
+			| result |
+			result := ((self lastToolResultsOf: body) first at: 'content').
+			self assert: (result includesSubstring: 'ZeroDivide').
+			{ (self toolUse: 2 name: 'stack' input: { ('job' -> 1) }) } ];
+		add: [ :body |
+			| stack |
+			stack := (self lastToolResultsOf: body) first at: 'content'.
+			self deny: (stack includes: Character cr).
+			frame := self frameNumberOf: 'KudzuTestTarget>>compute' in: stack.
+			{
+				(self toolUse: 3 name: 'eval' input: { ('code'
+					  -> 'KudzuTestTarget compile: ''compute ^ 42'' classified: ''computing''') }).
+				(self toolUse: 4 name: 'frame' input: {
+						 ('job' -> 1).
+						 ('frame' -> frame) }) } ];
+		add: [ :body |
+			| results |
+			results := self lastToolResultsOf: body.
+			self assert: results size equals: 2.
+			self assert: ((results first at: 'content') includesSubstring: 'finished').
+			self assert: ((results second at: 'content') includesSubstring: 'compute').
+			self assert: ((results second at: 'content') includes: $»).
+			{ (self toolUse: 5 name: 'restart_frame' input: {
+					 ('job' -> 1).
+					 ('frame' -> frame) }) } ];
+		add: [ :body |
+			self assert:
+				(((self lastToolResultsOf: body) first at: 'content')
+					 includesSubstring: 'Result: 42').
+			{ (self text: 'Fixed compute.') } ].
+	agent runTurn: 'Why does KudzuTestTarget new answer fail? Fix it.'.
+	self assert: script isEmpty.
+	self assert: requests size equals: 5.
+	requests do: [ :request | self assertWellFormed: request ].
+	self assert: (self eventsOfKind: #error) isEmpty.
+	self assert: (self eventsOfKind: #assistant) last equals: 'Fixed compute.'.
+	self assert: (agent jobAt: 1) state equals: #finished.
+	self assert: (agent jobAt: 1) result equals: 42.
+	self assert: KudzuTestTarget new answer equals: 42
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testPausedTurnContinues [
+	"A turn that runs out of steps ends with tool results and no model reply. The next user message must join that user message rather than start a second one in a row, or the API rejects the conversation."
+
+	agent maxStepsPerTurn: 1.
+	script
+		add: [ :body | { (self toolUse: 1 name: 'eval' input: { ('code' -> '3 + 4') }) } ];
+		add: [ :body | { (self text: 'Done.') } ].
+	agent runTurn: 'Add.'.
+	self assert: (self eventsOfKind: #status) notEmpty.
+	agent maxStepsPerTurn: 10.
+	agent runTurn: 'continue'.
+	self assert: requests size equals: 2.
+	requests do: [ :request | self assertWellFormed: request ]
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> toolUse: anInteger name: aString input: associations [
+
+	^ Dictionary new
+		  at: 'type' put: 'tool_use';
+		  at: 'id' put: 'toolu_' , anInteger printString;
+		  at: 'name' put: aString;
+		  at: 'input' put: (Dictionary newFrom: associations);
+		  yourself
+]
