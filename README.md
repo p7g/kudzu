@@ -41,9 +41,9 @@ A turn runs in its own process, so the image stays usable while the agent works.
 
 **Debugging tools.** On a suspended job the agent can use `stack`, `frame` (receiver, instance variables, temporaries, source with the current expression marked), `eval_in_frame`, `restart_frame` (rerun a frame with the newest version of its method: the usual fix-and-continue), `return_from_frame`, `proceed`, `retry` and `terminate`.
 
-**Tools are methods.** Any method on `KudzuToolbox` with a `<kudzuTool:description:parameters:>` pragma is a tool. The agent adds tools by compiling such methods in the `*Kudzu-Growth` protocol, and they are offered to the model from its next step on.
+**Tools are methods.** Any method on `KudzuToolbox` with a `<kudzuTool:description:parameters:>` pragma is a tool. The agent adds tools by compiling such methods, in an extension protocol of one of its own packages, and they are offered to the model from its next step on.
 
-**Kernel and growth.** `Kudzu-Core` and `Kudzu-UI` are the kernel; the system prompt asks the agent to leave them alone unless you say otherwise. What it adds goes in `Kudzu-Growth`. If it breaks itself anyway, the Pharo browser and debugger are your way back in.
+**Kernel and growth.** `Kudzu-Core` and `Kudzu-UI` are where the agent starts, not a boundary: it may change anything, them included, and is asked to tell you when it does. What it adds goes in packages of its own, named `Kudzu-*` and organized as it sees fit; it adds each one to `BaselineOfKudzu` and to the Iceberg repository, so that you can commit them and load them into a fresh image. If it breaks itself, the Pharo browser and debugger are your way back in.
 
 **Hot swapping.** Each step of a turn is a fresh message send, so changes to the agent's own methods take effect from the next step.
 

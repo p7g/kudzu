@@ -10,7 +10,7 @@ I hold the tools the agent can call. Every method of mine with a <kudzuTool:desc
 
 Each parameter is #( name type description #required/#optional ), where type is a JSON Schema type (string, integer, number, boolean, object, array). The method receives the tool input as a Dictionary with String keys and answers a String. Inside it, the agent is available as `agent`.
 
-Tools that the agent grows for itself go in the protocol '*Kudzu-Growth', so that they belong to the Kudzu-Growth package rather than to the kernel.
+Tools that the agent grows for itself go in an extension protocol of one of its own packages (such as '*Kudzu-Memory'), so that they are saved with that package.
 "
 Class {
 	#name : 'KudzuToolbox',
