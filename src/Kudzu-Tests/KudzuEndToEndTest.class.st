@@ -31,7 +31,8 @@ KudzuEndToEndTest >> assertWellFormed: aRequest [
 	self assert: (body at: 'model') equals: agent client model.
 	self assert: (body at: 'max_tokens') isInteger.
 	self deny: ((self systemTextOf: body) includes: Character cr).
-	self assert: (((body at: 'tools') collect: [ :tool | tool at: 'name' ])
+	self assert:
+		(((body at: 'tools') collect: [ :tool | tool at: 'name' ])
 			 includesAll: #( 'eval' 'stack' 'frame' 'restart_frame' )).
 	(body at: 'tools') do: [ :tool |
 		self assert: ((tool at: 'input_schema') at: 'type') equals: 'object' ].
@@ -42,24 +43,24 @@ KudzuEndToEndTest >> assertWellFormed: aRequest [
 	self assert:
 		((messages last at: 'content') last includesKey: 'cache_control').
 	breakpoints := (messages flatCollect: [ :message |
-		                (message at: 'content') isString
-			                ifTrue: [ #(  ) ]
-			                ifFalse: [ message at: 'content' ] ]) count: [ :block |
-		               block includesKey: 'cache_control' ].
+			                (message at: 'content') isString
+				                ifTrue: [ #(  ) ]
+				                ifFalse: [ message at: 'content' ] ]) count: [
+		               :block | block includesKey: 'cache_control' ].
 	self assert: breakpoints equals: 1.
 	messages withIndexDo: [ :message :index |
-		(message at: 'role') = 'assistant' ifTrue: [
-			| asked answered |
-			asked := ((message at: 'content') select: [ :block |
-				          (block at: 'type') = 'tool_use' ]) collect: [ :block |
-				         block at: 'id' ].
-			answered := index < messages size
-				            ifTrue: [
-					            (((messages at: index + 1) at: 'content') select: [
-						             :block | (block at: 'type') = 'tool_result' ])
-						            collect: [ :block | block at: 'tool_use_id' ] ]
-				            ifFalse: [ #(  ) ].
-			self assert: answered asSet equals: asked asSet ] ]
+			(message at: 'role') = 'assistant' ifTrue: [
+					| asked answered |
+					asked := ((message at: 'content') select: [ :block |
+						          (block at: 'type') = 'tool_use' ]) collect: [ :block |
+						         block at: 'id' ].
+					answered := index < messages size
+						            ifTrue: [
+								            (((messages at: index + 1) at: 'content') select: [
+									             :block | (block at: 'type') = 'tool_result' ])
+									            collect: [ :block | block at: 'tool_use_id' ] ]
+						            ifFalse: [ #(  ) ].
+					self assert: answered asSet equals: asked asSet ] ]
 ]
 
 { #category : 'helpers' }
@@ -80,7 +81,8 @@ KudzuEndToEndTest >> frameNumberOf: aString in: aStack [
 	"Answer the number of the frame whose line in aStack mentions aString."
 
 	| line |
-	line := aStack lines detect: [ :each | each includesSubstring: aString ].
+	line := aStack lines detect: [ :each |
+		        each includesSubstring: aString ].
 	^ (line copyUpTo: $.) trimBoth asInteger
 ]
 
@@ -106,8 +108,10 @@ KudzuEndToEndTest >> respondTo: aRequest [
 		         at: 'role' put: 'assistant';
 		         at: 'model' put: (body at: 'model');
 		         at: 'content' put: content;
-		         at: 'stop_reason' put: ((content anySatisfy: [ :block |
-					   (block at: 'type') = 'tool_use' ])
+		         at: 'stop_reason'
+		         put:
+			         ((content anySatisfy: [ :block |
+					           (block at: 'type') = 'tool_use' ])
 				          ifTrue: [ 'tool_use' ]
 				          ifFalse: [ 'end_turn' ]);
 		         yourself.
@@ -136,9 +140,11 @@ KudzuEndToEndTest >> respondWithError: aString [
 { #category : 'helpers' }
 KudzuEndToEndTest >> restoreTarget [
 
-	KudzuTestTarget compile: 'compute
+	KudzuTestTarget
+		compile: 'compute
 
-	^ 1 / 0' classified: 'computing'
+	^ 1 / 0'
+		classified: 'computing'
 ]
 
 { #category : 'running' }
@@ -165,7 +171,8 @@ KudzuEndToEndTest >> systemTextOf: aBody [
 	system := aBody at: 'system'.
 	^ system isString
 		  ifTrue: [ system ]
-		  ifFalse: [ '' join: (system collect: [ :block | block at: 'text' ]) ]
+		  ifFalse: [
+		  '' join: (system collect: [ :block | block at: 'text' ]) ]
 ]
 
 { #category : 'running' }
@@ -177,26 +184,17 @@ KudzuEndToEndTest >> tearDown [
 	super tearDown
 ]
 
-{ #category : 'helpers' }
-KudzuEndToEndTest >> text: aString [
-
-	^ Dictionary new
-		  at: 'type' put: 'text';
-		  at: 'text' put: aString;
-		  yourself
-]
-
 { #category : 'tests' }
 KudzuEndToEndTest >> testApiErrorEndsTurn [
 
 	server onRequestRespond: [ :request |
-		requests add: request.
-		self respondWithError: 'messages: something is wrong' ].
+			requests add: request.
+			self respondWithError: 'messages: something is wrong' ].
 	agent runTurn: 'Hello'.
 	self assert: requests size equals: 1.
 	self assert: ((self eventsOfKind: #error) anySatisfy: [ :text |
-			 (text includesSubstring: 'HTTP 400') and: [
-				 text includesSubstring: 'something is wrong' ] ]).
+				 (text includesSubstring: 'HTTP 400') and: [
+					 text includesSubstring: 'something is wrong' ] ]).
 	self deny: agent isBusy
 ]
 
@@ -207,46 +205,54 @@ KudzuEndToEndTest >> testFixAndContinue [
 	| frame |
 	script
 		add: [ :body |
-			{
-				(self text: 'Let me run it.').
-				(self toolUse: 1 name: 'eval' input: { ('code' -> 'KudzuTestTarget new answer') }) } ];
+				{
+					(self text: 'Let me run it.').
+					(self
+						 toolUse: 1
+						 name: 'eval'
+						 input: { ('code' -> 'KudzuTestTarget new answer') }) } ];
 		add: [ :body |
-			| result |
-			result := ((self lastToolResultsOf: body) first at: 'content').
-			self assert: (result includesSubstring: 'ZeroDivide').
-			{ (self toolUse: 2 name: 'stack' input: { ('job' -> 1) }) } ];
+				| result |
+				result := (self lastToolResultsOf: body) first at: 'content'.
+				self assert: (result includesSubstring: 'ZeroDivide').
+				{ (self toolUse: 2 name: 'stack' input: { ('job' -> 1) }) } ];
 		add: [ :body |
-			| stack |
-			stack := (self lastToolResultsOf: body) first at: 'content'.
-			self deny: (stack includes: Character cr).
-			frame := self frameNumberOf: 'KudzuTestTarget>>compute' in: stack.
-			{
-				(self toolUse: 3 name: 'eval' input: { ('code'
-					  -> 'KudzuTestTarget compile: ''compute ^ 42'' classified: ''computing''') }).
-				(self toolUse: 4 name: 'frame' input: {
-						 ('job' -> 1).
-						 ('frame' -> frame) }) } ];
+				| stack |
+				stack := (self lastToolResultsOf: body) first at: 'content'.
+				self deny: (stack includes: Character cr).
+				frame := self frameNumberOf: 'KudzuTestTarget>>compute' in: stack.
+				{
+					(self toolUse: 3 name: 'eval' input: { ('code'
+							  ->
+								  'KudzuTestTarget compile: ''compute ^ 42'' classified: ''computing''') }).
+					(self toolUse: 4 name: 'frame' input: {
+								 ('job' -> 1).
+								 ('frame' -> frame) }) } ];
 		add: [ :body |
-			| results |
-			results := self lastToolResultsOf: body.
-			self assert: results size equals: 2.
-			self assert: ((results first at: 'content') includesSubstring: 'finished').
-			self assert: ((results second at: 'content') includesSubstring: 'compute').
-			self assert: ((results second at: 'content') includes: $»).
-			{ (self toolUse: 5 name: 'restart_frame' input: {
-					 ('job' -> 1).
-					 ('frame' -> frame) }) } ];
+				| results |
+				results := self lastToolResultsOf: body.
+				self assert: results size equals: 2.
+				self assert:
+						((results first at: 'content') includesSubstring: 'finished').
+				self assert:
+						((results second at: 'content') includesSubstring: 'compute').
+				self assert: ((results second at: 'content') includes: $»).
+				{ (self toolUse: 5 name: 'restart_frame' input: {
+							 ('job' -> 1).
+							 ('frame' -> frame) }) } ];
 		add: [ :body |
-			self assert:
-				(((self lastToolResultsOf: body) first at: 'content')
-					 includesSubstring: 'Result: 42').
-			{ (self text: 'Fixed compute.') } ].
+				self assert:
+						(((self lastToolResultsOf: body) first at: 'content')
+							 includesSubstring: 'Result: 42').
+				{ (self text: 'Fixed compute.') } ].
 	agent runTurn: 'Why does KudzuTestTarget new answer fail? Fix it.'.
 	self assert: script isEmpty.
 	self assert: requests size equals: 5.
 	requests do: [ :request | self assertWellFormed: request ].
 	self assert: (self eventsOfKind: #error) isEmpty.
-	self assert: (self eventsOfKind: #assistant) last equals: 'Fixed compute.'.
+	self
+		assert: (self eventsOfKind: #assistant) last
+		equals: 'Fixed compute.'.
 	self assert: (agent jobAt: 1) state equals: #finished.
 	self assert: (agent jobAt: 1) result equals: 42.
 	self assert: KudzuTestTarget new answer equals: 42
@@ -258,7 +264,8 @@ KudzuEndToEndTest >> testPausedTurnContinues [
 
 	agent maxStepsPerTurn: 1.
 	script
-		add: [ :body | { (self toolUse: 1 name: 'eval' input: { ('code' -> '3 + 4') }) } ];
+		add: [ :body |
+			{ (self toolUse: 1 name: 'eval' input: { ('code' -> '3 + 4') }) } ];
 		add: [ :body | { (self text: 'Done.') } ].
 	agent runTurn: 'Add.'.
 	self assert: (self eventsOfKind: #status) notEmpty.
@@ -266,6 +273,15 @@ KudzuEndToEndTest >> testPausedTurnContinues [
 	agent runTurn: 'continue'.
 	self assert: requests size equals: 2.
 	requests do: [ :request | self assertWellFormed: request ]
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> text: aString [
+
+	^ Dictionary new
+		  at: 'type' put: 'text';
+		  at: 'text' put: aString;
+		  yourself
 ]
 
 { #category : 'helpers' }

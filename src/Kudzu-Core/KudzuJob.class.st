@@ -73,9 +73,9 @@ KudzuJob >> elapsedMilliseconds [
 KudzuJob >> ensureParked [
 
 	self isParked ifFalse: [
-		KudzuError signal:
-			'Job ' , id printString , ' is not suspended (it is ' , state
-			, ').' ]
+			KudzuError signal:
+				'Job ' , id printString , ' is not suspended (it is ' , state
+				, ').' ]
 ]
 
 { #category : 'debugging' }
@@ -86,11 +86,11 @@ KudzuJob >> evaluationBlockFor: aString inFrameAt: anInteger [
 	self ensureParked.
 	context := self frameAt: anInteger.
 	^ [
-	  Smalltalk compiler
-		  source: aString;
-		  context: context;
-		  receiver: context receiver;
-		  evaluate ]
+		  Smalltalk compiler
+			  source: aString;
+			  context: context;
+			  receiver: context receiver;
+			  evaluate ]
 ]
 
 { #category : 'accessing' }
@@ -113,9 +113,9 @@ KudzuJob >> frameAt: anInteger [
 	| frames |
 	frames := self frames.
 	(anInteger between: 1 and: frames size) ifFalse: [
-		KudzuError signal:
-			'No frame ' , anInteger printString , '; job ' , id printString
-			, ' has ' , frames size printString , ' frames.' ].
+			KudzuError signal:
+				'No frame ' , anInteger printString , '; job ' , id printString
+				, ' has ' , frames size printString , ' frames.' ].
 	^ frames at: anInteger
 ]
 
@@ -126,23 +126,23 @@ KudzuJob >> frameDescriptionAt: anInteger [
 	self ensureParked.
 	context := self frameAt: anInteger.
 	^ String streamContents: [ :stream |
-		  stream
-			  << 'Frame ';
-			  << anInteger printString;
-			  << ': ';
-			  << (self describeFrame: context);
-			  cr.
-		  stream
-			  << 'Receiver: ';
-			  << (self safePrint: context receiver limit: 300);
-			  cr.
-		  self printInstanceVariablesOf: context receiver on: stream.
-		  self printTemporariesOf: context on: stream.
-		  stream
-			  cr;
-			  << 'Source (the current expression is marked »like this«):';
-			  cr;
-			  << (self markedSourceOf: context) ]
+			  stream
+				  << 'Frame ';
+				  << anInteger printString;
+				  << ': ';
+				  << (self describeFrame: context);
+				  cr.
+			  stream
+				  << 'Receiver: ';
+				  << (self safePrint: context receiver limit: 300);
+				  cr.
+			  self printInstanceVariablesOf: context receiver on: stream.
+			  self printTemporariesOf: context on: stream.
+			  stream
+				  cr;
+				  << 'Source (the current expression is marked »like this«):';
+				  cr;
+				  << (self markedSourceOf: context) ]
 ]
 
 { #category : 'debugging' }
@@ -156,11 +156,11 @@ KudzuJob >> frames [
 		           ifFalse: [ process suspendedContext ].
 	frames := OrderedCollection new.
 	[ context isNil or: [ context == bottom ] ] whileFalse: [
-		frames add: context.
-		(context isBlockContext not and: [
-			 #( #DoIt #DoItIn: ) includes: context selector ]) ifTrue: [
-			^ frames ].
-		context := context sender ].
+			frames add: context.
+			(context isBlockContext not and: [
+				 #( #DoIt #DoItIn: ) includes: context selector ]) ifTrue: [
+				^ frames ].
+			context := context sender ].
 	^ frames
 ]
 
@@ -171,9 +171,9 @@ KudzuJob >> handle: anException [
 	| action |
 	(self isIgnorable: anException) ifTrue: [ ^ anException resume ].
 	(self isCompileError: anException) ifTrue: [
-		result := anException.
-		self settle: #failed.
-		^ nil ].
+			result := anException.
+			self settle: #failed.
+			^ nil ].
 	exception := anException.
 	state := #suspended.
 	Processor activeProcess suspend.
@@ -192,8 +192,11 @@ KudzuJob >> id [
 { #category : 'private' }
 KudzuJob >> isCompileError: anException [
 
-	^ self exception: anException isKindOfAnyNamed:
-		  #( #CodeError #OCCodeError #SyntaxErrorNotification #OCSemanticWarning )
+	^ self
+		  exception: anException
+		  isKindOfAnyNamed:
+			  #( #CodeError #OCCodeError #SyntaxErrorNotification
+			     #OCSemanticWarning )
 ]
 
 { #category : 'private' }
@@ -214,8 +217,8 @@ KudzuJob >> isParked [
 KudzuJob >> isSettled [
 
 	process isTerminated ifTrue: [
-		state == #running ifTrue: [ self settle: #terminated ].
-		^ true ].
+			state == #running ifTrue: [ self settle: #terminated ].
+			^ true ].
 	state == #running ifTrue: [ ^ false ].
 	state == #suspended ifTrue: [ ^ process isSuspended ].
 	^ true
@@ -228,19 +231,19 @@ KudzuJob >> markedSourceOf: aContext [
 	source := [ aContext method method sourceCode ]
 		          on: Error
 		          do: [ :ex |
-			          [ aContext method sourceCode ]
-				          on: Error
-				          do: [ :ex2 | ^ '(source unavailable)' ] ].
+				          [ aContext method sourceCode ]
+					          on: Error
+					          do: [ :ex2 | ^ '(source unavailable)' ] ].
 	node := [ aContext sourceNodeExecuted ]
 		        on: Error
 		        do: [ :ex | nil ].
 	marked := (node notNil and: [
-		           (node start between: 1 and: source size) and: [
-			           node stop between: node start and: source size ] ])
+			           (node start between: 1 and: source size) and: [
+				           node stop between: node start and: source size ] ])
 		          ifTrue: [
-			          (source copyFrom: 1 to: node start - 1) , '»'
-			          , (source copyFrom: node start to: node stop) , '«'
-			          , (source copyFrom: node stop + 1 to: source size) ]
+				          (source copyFrom: 1 to: node start - 1) , '»'
+				          , (source copyFrom: node start to: node stop) , '«'
+				          , (source copyFrom: node stop + 1 to: source size) ]
 		          ifFalse: [ source ].
 	^ marked size > 4000
 		  ifTrue: [ (marked first: 4000) , '...' ]
@@ -253,9 +256,9 @@ KudzuJob >> popTo: aContext [
 	| reached |
 	reached := process popTo: aContext.
 	reached == aContext ifFalse: [
-		state := #timedOut.
-		KudzuError signal:
-			'An unwind block signaled an error while unwinding the stack. The job is now suspended at that error; look at its stack.' ]
+			state := #timedOut.
+			KudzuError signal:
+				'An unwind block signaled an error while unwinding the stack. The job is now suspended at that error; look at its stack.' ]
 ]
 
 { #category : 'printing' }
@@ -270,12 +273,12 @@ KudzuJob >> printInstanceVariablesOf: anObject on: aStream [
 		<< 'Instance variables:';
 		cr.
 	(names first: (names size min: 30)) withIndexDo: [ :name :index |
-		aStream
-			<< '  ';
-			<< name;
-			<< ' = ';
-			<< (self safePrint: (anObject instVarAt: index) limit: 200);
-			cr ]
+			aStream
+				<< '  ';
+				<< name;
+				<< ' = ';
+				<< (self safePrint: (anObject instVarAt: index) limit: 200);
+				cr ]
 ]
 
 { #category : 'printing' }
@@ -295,22 +298,22 @@ KudzuJob >> printStackOn: aStream limit: anInteger [
 	| frames |
 	frames := self frames.
 	frames isEmpty ifTrue: [
-		aStream << '(no frames)'.
-		^ self ].
+			aStream << '(no frames)'.
+			^ self ].
 	(frames first: (anInteger min: frames size)) withIndexDo: [
-		:context
-		:index |
-		aStream
-			<< index printString;
-			<< '. ';
-			<< (self describeFrame: context);
-			cr ].
+			:context
+			:index |
+			aStream
+				<< index printString;
+				<< '. ';
+				<< (self describeFrame: context);
+				cr ].
 	frames size > anInteger ifTrue: [
-		aStream
-			<< '... ';
-			<< (frames size - anInteger) printString;
-			<< ' more frames (use the stack tool to see them)';
-			cr ]
+			aStream
+				<< '... ';
+				<< (frames size - anInteger) printString;
+				<< ' more frames (use the stack tool to see them)';
+				cr ]
 ]
 
 { #category : 'printing' }
@@ -325,22 +328,16 @@ KudzuJob >> printTemporariesOf: aContext on: aStream [
 		<< 'Temporaries and arguments:';
 		cr.
 	names do: [ :name |
-		| value |
-		value := [ self safePrint: (aContext tempNamed: name) limit: 200 ]
-			         on: Error
-			         do: [ :ex | '<unavailable>' ].
-		aStream
-			<< '  ';
-			<< name;
-			<< ' = ';
-			<< value;
-			cr ]
-]
-
-{ #category : 'accessing' }
-KudzuJob >> process [
-
-	^ process
+			| value |
+			value := [ self safePrint: (aContext tempNamed: name) limit: 200 ]
+				         on: Error
+				         do: [ :ex | '<unavailable>' ].
+			aStream
+				<< '  ';
+				<< name;
+				<< ' = ';
+				<< value;
+				cr ]
 ]
 
 { #category : 'debugging' }
@@ -350,10 +347,17 @@ KudzuJob >> proceed: anObject [
 	self ensureParked.
 	state == #timedOut ifTrue: [ ^ self continue ].
 	exception isResumable ifFalse: [
-		KudzuError signal: exception class name
-			, ' is not resumable. Use restart_frame or return_from_frame instead.' ].
+			KudzuError signal: exception class name
+				,
+				' is not resumable. Use restart_frame or return_from_frame instead.' ].
 	pendingAction := [ :ex | ex resume: anObject ].
 	self continue
+]
+
+{ #category : 'accessing' }
+KudzuJob >> process [
+
+	^ process
 ]
 
 { #category : 'debugging' }
@@ -365,17 +369,14 @@ KudzuJob >> restartFrameAt: anInteger [
 	context := self frameAt: anInteger.
 	self popTo: context.
 	context isBlockContext ifTrue: [
-		context privRefresh.
-		^ self continue ].
+			context privRefresh.
+			^ self continue ].
 	method := context methodClass
 		          compiledMethodAt: context selector
 		          ifAbsent: [ context method ].
 	method isQuick
-		ifTrue: [
-			"Quick methods (like ^ 42) never run in a frame of their own, so answer their value directly."
-			process
-				return: context
-				value: (method
+		ifTrue: [ "Quick methods (like ^ 42) never run in a frame of their own, so answer their value directly."
+				process return: context value: (method
 						 valueWithReceiver: context receiver
 						 arguments: context arguments) ]
 		ifFalse: [ process restartTopWith: method ].
@@ -400,8 +401,8 @@ KudzuJob >> retry [
 
 	self ensureParked.
 	state == #suspended ifFalse: [
-		KudzuError signal:
-			'Only a job suspended on an exception can be retried. Terminate this one and start a new one instead.' ].
+			KudzuError signal:
+				'Only a job suspended on an exception can be retried. Terminate this one and start a new one instead.' ].
 	pendingAction := [ :ex | ex retry ].
 	self continue
 ]
@@ -423,13 +424,13 @@ KudzuJob >> run [
 
 	| value |
 	value := [
-	         bottom := thisContext.
-	         block value ]
+		         bottom := thisContext.
+		         block value ]
 		         on: Error , Halt , Warning
 		         do: [ :ex | self handle: ex ].
 	state == #running ifTrue: [
-		result := value.
-		self settle: #finished ]
+			result := value.
+			self settle: #finished ]
 ]
 
 { #category : 'printing' }
@@ -466,7 +467,9 @@ KudzuJob >> source [
 KudzuJob >> sourcePreview [
 
 	| line |
-	line := source lines ifEmpty: [ '' ] ifNotEmpty: [ :lines | lines first ].
+	line := source lines
+		        ifEmpty: [ '' ]
+		        ifNotEmpty: [ :lines | lines first ].
 	^ line size > 80
 		  ifTrue: [ (line first: 80) , '...' ]
 		  ifFalse: [ line ]
@@ -502,38 +505,39 @@ KudzuJob >> state [
 KudzuJob >> summary [
 
 	^ String streamContents: [ :stream |
-		  stream
-			  << 'Job ';
-			  << id printString;
-			  << ' '.
-		  state == #finished ifTrue: [
 			  stream
-				  << 'finished in ';
-				  << self elapsedMilliseconds printString;
-				  << ' ms. Result: ';
-				  << self resultString ].
-		  state == #failed ifTrue: [
-			  stream
-				  << 'did not compile: ';
-				  << ([ result description ]
-						   on: Error
-						   do: [ :ex | result class name ]) ].
-		  state == #terminated ifTrue: [ stream << 'was terminated.' ].
-		  state == #running ifTrue: [ stream << 'is still running.' ].
-		  state == #suspended ifTrue: [
-			  stream
-				  << 'is suspended on ';
-				  << self describeException;
-				  << '. Its stack is live:';
-				  cr;
-				  cr.
-			  self printStackOn: stream limit: 12 ].
-		  state == #timedOut ifTrue: [
-			  stream
-				  << 'ran out of time and is suspended where it was. Its stack is live:';
-				  cr;
-				  cr.
-			  self printStackOn: stream limit: 12 ] ]
+				  << 'Job ';
+				  << id printString;
+				  << ' '.
+			  state == #finished ifTrue: [
+					  stream
+						  << 'finished in ';
+						  << self elapsedMilliseconds printString;
+						  << ' ms. Result: ';
+						  << self resultString ].
+			  state == #failed ifTrue: [
+					  stream
+						  << 'did not compile: ';
+						  << ([ result description ]
+								   on: Error
+								   do: [ :ex | result class name ]) ].
+			  state == #terminated ifTrue: [ stream << 'was terminated.' ].
+			  state == #running ifTrue: [ stream << 'is still running.' ].
+			  state == #suspended ifTrue: [
+					  stream
+						  << 'is suspended on ';
+						  << self describeException;
+						  << '. Its stack is live:';
+						  cr;
+						  cr.
+					  self printStackOn: stream limit: 12 ].
+			  state == #timedOut ifTrue: [
+					  stream
+						  <<
+							  'ran out of time and is suspended where it was. Its stack is live:';
+						  cr;
+						  cr.
+					  self printStackOn: stream limit: 12 ] ]
 ]
 
 { #category : 'running' }
@@ -548,9 +552,9 @@ KudzuJob >> terminate [
 KudzuJob >> timeOut [
 
 	state == #running ifTrue: [
-		process suspend.
-		state := #timedOut.
-		^ self ].
+			process suspend.
+			state := #timedOut.
+			^ self ].
 	"We raced with the job parking itself on an exception. Give it a moment to finish doing so."
 	[ self isSettled ] whileFalse: [ (Delay forMilliseconds: 5) wait ]
 ]
@@ -562,8 +566,8 @@ KudzuJob >> waitFor: seconds [
 	| deadline |
 	deadline := Time millisecondClockValue + (seconds * 1000) rounded.
 	[ self isSettled ] whileFalse: [
-		Time millisecondClockValue >= deadline ifTrue: [
-			self timeOut.
-			^ self ].
-		(Delay forMilliseconds: 10) wait ]
+			Time millisecondClockValue >= deadline ifTrue: [
+					self timeOut.
+					^ self ].
+			(Delay forMilliseconds: 10) wait ]
 ]
