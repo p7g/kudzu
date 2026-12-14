@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Pharo 13
+        run: |
+          pharo="$RUNNER_TEMP/pharo"
+          mkdir -p "$pharo"
+          curl -fsSL https://files.pharo.org/get-files/130/pharo-vm-Linux-x86_64-stable.zip -o "$pharo/vm.zip"
+          unzip -q "$pharo/vm.zip" -d "$pharo/vm"
+          curl -fsSL https://files.pharo.org/get-files/130/pharoImage-x86_64.zip -o "$pharo/image.zip"
+          unzip -q "$pharo/image.zip" -d "$pharo/image"
+          mv "$pharo"/image/Pharo13*.image "$pharo/image/Pharo.image"
+          mv "$pharo"/image/Pharo13*.changes "$pharo/image/Pharo.changes"
+          echo "PHARO_VM=$pharo/vm/pharo" >> "$GITHUB_ENV"
+          echo "PHARO_IMAGE=$pharo/image/Pharo.image" >> "$GITHUB_ENV"
+
+      - name: Run tests
+        run: scripts/test.sh
+
+      - name: Check formatting
+        if: success() || failure()
+        run: scripts/format.sh --check
