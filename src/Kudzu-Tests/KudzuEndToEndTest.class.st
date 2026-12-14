@@ -11,7 +11,8 @@ Class {
 		'agent',
 		'script',
 		'requests',
-		'events'
+		'events',
+		'listener'
 	],
 	#category : 'Kudzu-Tests',
 	#package : 'Kudzu-Tests'
@@ -71,7 +72,9 @@ KudzuEndToEndTest >> bodyOf: aRequest [
 
 { #category : 'helpers' }
 KudzuEndToEndTest >> eventsOfKind: aSymbol [
+	"Listeners run in processes of their own, so let mine catch up first."
 
+	self assert: (agent waitForListener: listener seconds: 5).
 	^ (events select: [ :each | each key = aSymbol ]) collect: [ :each |
 		  each value ]
 ]
@@ -185,7 +188,8 @@ KudzuEndToEndTest >> setUp [
 		baseUrl: 'http://127.0.0.1:' , server port printString;
 		apiKey: 'sk-test'.
 	agent retryDelays: #( 0.01 0.01 ).
-	agent addListener: [ :kind :text | events add: kind -> text ]
+	listener := agent addListener: [ :kind :text |
+		            events add: kind -> text ]
 ]
 
 { #category : 'helpers' }
@@ -345,6 +349,34 @@ KudzuEndToEndTest >> testGivesUpAfterRetries [
 	self assert: ((self eventsOfKind: #error) anySatisfy: [ :text |
 			 text includesSubstring: 'HTTP 529' ]).
 	self deny: agent isBusy
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testJobHoldingTranscriptDoesNotStopTurn [
+	"A job suspended inside the Transcript's critical section keeps its lock until it is terminated. The agent's own log listener writes to the Transcript, so it waits for the job; the turn must go on without it. The turn runs in its own process, as it does for the chat window, so that a stuck agent fails the deadline below rather than the test runner's timeout."
+
+	| deadline |
+	script
+		add: [ :body |
+				{ (self
+					 toolUse: 1
+					 name: 'eval'
+					 input: { ('code' -> 'Transcript critical: [ 1 / 0 ]') }) } ];
+		add: [ :body |
+				self assert:
+						(((self lastToolResultsOf: body) first at: 'content')
+							 includesSubstring: 'ZeroDivide').
+				{ (self text: 'It is suspended.') } ].
+	agent ask: 'Go.'.
+	deadline := Time millisecondClockValue + 5000.
+	[ agent isBusy and: [ Time millisecondClockValue < deadline ] ]
+		whileTrue: [ (Delay forMilliseconds: 10) wait ].
+	self deny: agent isBusy.
+	self assert: script isEmpty.
+	self assert: (agent jobAt: 1) state equals: #suspended.
+	self
+		assert: (self eventsOfKind: #assistant) last
+		equals: 'It is suspended.'
 ]
 
 { #category : 'tests' }

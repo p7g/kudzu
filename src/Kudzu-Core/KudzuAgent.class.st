@@ -5,7 +5,7 @@ A turn runs in its own process. Each step sends the conversation to the model, t
 
 Code that I evaluate runs as a KudzuJob, which parks on errors instead of unwinding, so I can debug it. The tools are the methods of KudzuToolbox that carry a <kudzuTool:description:parameters:> pragma.
 
-Listeners receive what happens during a turn as (kind, text) pairs, where kind is #user, #assistant, #tool, #result, #error or #status.
+Listeners receive what happens during a turn as (kind, text) pairs, where kind is #user, #assistant, #tool, #result, #error or #status. Each is called from a process of its own, so a listener that blocks (on a lock that a suspended job holds, say) doesn't stop me.
 "
 Class {
 	#name : 'KudzuAgent',
@@ -28,9 +28,10 @@ Class {
 
 { #category : 'listeners' }
 KudzuAgent >> addListener: aBlock [
-	"aBlock takes two arguments: the kind of event and its text."
+	"aBlock takes two arguments: the kind of event and its text. It is called from a process of its own (see KudzuListener), never from mine, so it can't hold me up. Answer aBlock, which removeListener: takes."
 
-	^ listeners add: aBlock
+	listeners add: (KudzuListener on: aBlock).
+	^ aBlock
 ]
 
 { #category : 'conversation' }
@@ -182,10 +183,7 @@ KudzuAgent >> describeInput: input [
 { #category : 'listeners' }
 KudzuAgent >> emit: aKind text: aString [
 
-	listeners copy do: [ :each |
-			[ each value: aKind value: aString ]
-				on: Error
-				do: [ :ex | "A broken listener must not stop the agent." ] ]
+	listeners copy do: [ :each | each emit: aKind text: aString ]
 ]
 
 { #category : 'initialization' }
@@ -292,7 +290,9 @@ KudzuAgent >> pruneJobs [
 { #category : 'listeners' }
 KudzuAgent >> removeListener: aBlock [
 
-	listeners remove: aBlock ifAbsent: [ ]
+	(listeners select: [ :each | each block == aBlock ]) do: [ :each |
+			each stop.
+			listeners remove: each ]
 ]
 
 { #category : 'loop' }
@@ -564,4 +564,13 @@ KudzuAgent >> truncate: aString [
 ... (truncated; ' , (aString size - limit) printString
 				  , ' more characters)' ]
 		  ifFalse: [ aString ]
+]
+
+{ #category : 'listeners' }
+KudzuAgent >> waitForListener: aBlock seconds: seconds [
+	"Wait until the listener aBlock has been given every event so far, or seconds have passed. Answer whether it has. Listeners run in processes of their own, so they can lag behind me."
+
+	^ (listeners
+		   detect: [ :each | each block == aBlock ]
+		   ifNone: [ ^ true ]) waitFor: seconds
 ]

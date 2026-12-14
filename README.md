@@ -49,6 +49,8 @@ A turn runs in its own process, so the image stays usable while the agent works.
 
 **Failures.** Requests that fail with a rate limit, overload, server or network error are retried, after the delays in `Kudzu agent retryDelays` or as long as the API asks. A reply that reaches `max_tokens` is kept, but a tool call it was cut off in is not run; the model is told so and can send it again. Any other error ends the turn and is reported with the top of its stack, so the next turn can start.
 
+**Listeners.** The chat window and the Transcript log follow a turn through listeners (`Kudzu agent addListener:`). Each listener is called from a process of its own, so one that blocks holds up only itself. That matters because a suspended job keeps the locks it holds: a job parked inside the Transcript's critical section would otherwise stop the agent at its next log line.
+
 **Prompt caching.** The system prompt and the end of the conversation are cache breakpoints. The cache matches requests by their prefix, so the system prompt holds nothing that changes from one request to the next (not even the time).
 
 ## Tests
