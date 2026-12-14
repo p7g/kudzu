@@ -288,7 +288,7 @@ KudzuAgent >> runToolUse: aToolUse [
 			          isError := true.
 			          ex description ].
 	output isEmpty ifTrue: [ output := '(no output)' ].
-	output := self truncate: output.
+	output := (self truncate: output) withUnixLineEndings.
 	self emit: #result text: output.
 	^ self toolResultFor: aToolUse content: output isError: isError
 ]
@@ -317,7 +317,7 @@ KudzuAgent >> step [
 	| response content toolUses |
 	response := client
 		            complete: conversation asArray
-		            system: self systemPrompt
+		            system: self systemPrompt withUnixLineEndings
 		            tools: self toolSpecs.
 	content := response at: 'content' ifAbsent: [ #(  ) ].
 	content isEmpty ifTrue: [ ^ false ].

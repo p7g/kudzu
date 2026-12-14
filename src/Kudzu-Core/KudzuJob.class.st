@@ -193,7 +193,7 @@ KudzuJob >> id [
 KudzuJob >> isCompileError: anException [
 
 	^ self exception: anException isKindOfAnyNamed:
-		  #( #CodeError #SyntaxErrorNotification #OCSemanticWarning )
+		  #( #CodeError #OCCodeError #SyntaxErrorNotification #OCSemanticWarning )
 ]
 
 { #category : 'private' }
