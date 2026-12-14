@@ -21,21 +21,26 @@ KudzuJobTest >> indexOf: aSelector in: aJob [
 { #category : 'helpers' }
 KudzuJobTest >> restoreTarget [
 
-	KudzuTestTarget compile: 'compute
+	KudzuTestTarget
+		compile: 'compute
 
-	^ 1 / 0' classified: 'computing'
+	^ 1 / 0'
+		classified: 'computing'
 ]
 
 { #category : 'helpers' }
-KudzuJobTest >> run: aString [
+KudzuJobTest >> runJob: aString [
 
-	^ self run: aString timeout: 5
+	^ self runJob: aString timeout: 5
 ]
 
 { #category : 'helpers' }
-KudzuJobTest >> run: aString timeout: seconds [
+KudzuJobTest >> runJob: aString timeout: seconds [
 
-	^ self startJob: [ Smalltalk compiler evaluate: aString ] source: aString timeout: seconds
+	^ self
+		  startJob: [ Smalltalk compiler evaluate: aString ]
+		  source: aString
+		  timeout: seconds
 ]
 
 { #category : 'running' }
@@ -67,7 +72,7 @@ KudzuJobTest >> tearDown [
 KudzuJobTest >> testCompileErrorFails [
 
 	| job |
-	job := self run: '3 +'.
+	job := self runJob: '3 +'.
 	self assert: job state equals: #failed
 ]
 
@@ -75,19 +80,19 @@ KudzuJobTest >> testCompileErrorFails [
 KudzuJobTest >> testErrorParksWithLiveStack [
 
 	| job |
-	job := self run: '1 / 0'.
+	job := self runJob: '1 / 0'.
 	self assert: job state equals: #suspended.
 	self assert: (job exception isKindOf: ZeroDivide).
 	self assert: job process isSuspended.
 	self assert: (self indexOf: #DoIt in: job) > 0.
-	self assert: ((job summary) includesSubstring: 'ZeroDivide')
+	self assert: (job summary includesSubstring: 'ZeroDivide')
 ]
 
 { #category : 'tests' }
 KudzuJobTest >> testEvalInFrameSeesTemporaries [
 
 	| job block inner |
-	job := self run: '| x | x := 41. x / 0'.
+	job := self runJob: '| x | x := 41. x / 0'.
 	block := job
 		         evaluationBlockFor: 'x + 1'
 		         inFrameAt: (self indexOf: #DoIt in: job).
@@ -100,7 +105,7 @@ KudzuJobTest >> testEvalInFrameSeesTemporaries [
 KudzuJobTest >> testFinishedJob [
 
 	| job |
-	job := self run: '3 + 4'.
+	job := self runJob: '3 + 4'.
 	self assert: job state equals: #finished.
 	self assert: job result equals: 7
 ]
@@ -109,7 +114,7 @@ KudzuJobTest >> testFinishedJob [
 KudzuJobTest >> testFrameDescription [
 
 	| job description |
-	job := self run: 'KudzuTestTarget new answer'.
+	job := self runJob: 'KudzuTestTarget new answer'.
 	description := job frameDescriptionAt:
 		               (self indexOf: #compute in: job).
 	self assert: (description includesSubstring: 'compute').
@@ -117,10 +122,19 @@ KudzuJobTest >> testFrameDescription [
 ]
 
 { #category : 'tests' }
+KudzuJobTest >> testProceedRefusesNonResumable [
+
+	| job |
+	job := self runJob: 'self error: ''boom'''.
+	self should: [ job proceed: nil ] raise: KudzuError.
+	self assert: job state equals: #suspended
+]
+
+{ #category : 'tests' }
 KudzuJobTest >> testProceedResumesWithValue [
 
 	| job |
-	job := self run: 'nil kudzuNoSuchMessage'.
+	job := self runJob: 'nil kudzuNoSuchMessage'.
 	self assert: job state equals: #suspended.
 	job proceed: 42.
 	job waitFor: 5.
@@ -129,23 +143,16 @@ KudzuJobTest >> testProceedResumesWithValue [
 ]
 
 { #category : 'tests' }
-KudzuJobTest >> testProceedRefusesNonResumable [
-
-	| job |
-	job := self run: 'self error: ''boom'''.
-	self should: [ job proceed: nil ] raise: KudzuError.
-	self assert: job state equals: #suspended
-]
-
-{ #category : 'tests' }
 KudzuJobTest >> testRestartFrameUsesNewCode [
 
 	| job |
-	job := self run: 'KudzuTestTarget new answer'.
+	job := self runJob: 'KudzuTestTarget new answer'.
 	self assert: job state equals: #suspended.
-	KudzuTestTarget compile: 'compute
+	KudzuTestTarget
+		compile: 'compute
 
-	^ 6 * 7' classified: 'computing'.
+	^ 6 * 7'
+		classified: 'computing'.
 	job restartFrameAt: (self indexOf: #compute in: job).
 	job waitFor: 5.
 	self assert: job state equals: #finished.
@@ -156,10 +163,12 @@ KudzuJobTest >> testRestartFrameUsesNewCode [
 KudzuJobTest >> testRestartFrameWithQuickMethod [
 
 	| job |
-	job := self run: 'KudzuTestTarget new answer'.
-	KudzuTestTarget compile: 'compute
+	job := self runJob: 'KudzuTestTarget new answer'.
+	KudzuTestTarget
+		compile: 'compute
 
-	^ 42' classified: 'computing'.
+	^ 42'
+		classified: 'computing'.
 	job restartFrameAt: (self indexOf: #compute in: job).
 	job waitFor: 5.
 	self assert: job state equals: #finished.
@@ -170,10 +179,12 @@ KudzuJobTest >> testRestartFrameWithQuickMethod [
 KudzuJobTest >> testRetryRunsAgain [
 
 	| job |
-	job := self run: 'KudzuTestTarget new answer'.
-	KudzuTestTarget compile: 'compute
+	job := self runJob: 'KudzuTestTarget new answer'.
+	KudzuTestTarget
+		compile: 'compute
 
-	^ 6 * 7' classified: 'computing'.
+	^ 6 * 7'
+		classified: 'computing'.
 	job retry.
 	job waitFor: 5.
 	self assert: job state equals: #finished.
@@ -184,7 +195,7 @@ KudzuJobTest >> testRetryRunsAgain [
 KudzuJobTest >> testReturnFromFrame [
 
 	| job index |
-	job := self run: '1 / 0'.
+	job := self runJob: '1 / 0'.
 	index := self indexOf: #/ in: job.
 	self assert: index > 0.
 	job returnFromFrameAt: index value: 42.
@@ -197,7 +208,7 @@ KudzuJobTest >> testReturnFromFrame [
 KudzuJobTest >> testTerminate [
 
 	| job |
-	job := self run: '1 / 0'.
+	job := self runJob: '1 / 0'.
 	job terminate.
 	self assert: job state equals: #terminated.
 	self assert: job process isTerminated
@@ -207,7 +218,7 @@ KudzuJobTest >> testTerminate [
 KudzuJobTest >> testTimeoutParksJob [
 
 	| job |
-	job := self run: '[ true ] whileTrue' timeout: 0.2.
+	job := self runJob: '[ true ] whileTrue' timeout: 0.2.
 	self assert: job state equals: #timedOut.
 	self assert: job process isSuspended.
 	self assert: job frames notEmpty

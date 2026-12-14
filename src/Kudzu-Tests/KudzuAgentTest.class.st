@@ -61,8 +61,8 @@ KudzuAgentTest >> testToolSpecsEncodeAsJson [
 KudzuAgentTest >> testUnknownTool [
 
 	self assert:
-		((agent toolbox run: 'nope' with: Dictionary new) includesSubstring:
-			 'Unknown tool')
+		((agent toolbox run: 'nope' with: Dictionary new)
+			 includesSubstring: 'Unknown tool')
 ]
 
 { #category : 'tests' }

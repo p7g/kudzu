@@ -25,11 +25,9 @@ Class {
 KudzuAnthropicClient >> apiKey [
 
 	^ apiKey ifNil: [
-		  Smalltalk os environment
-			  at: 'ANTHROPIC_API_KEY'
-			  ifAbsent: [
-				  KudzuError signal:
-					  'No API key. Set ANTHROPIC_API_KEY before starting Pharo, or evaluate: Kudzu agent client apiKey: ''sk-ant-...''' ] ]
+			  Smalltalk os environment at: 'ANTHROPIC_API_KEY' ifAbsent: [
+					  KudzuError signal:
+						  'No API key. Set ANTHROPIC_API_KEY before starting Pharo, or evaluate: Kudzu agent client apiKey: ''sk-ant-...''' ] ]
 ]
 
 { #category : 'accessing' }
@@ -112,28 +110,28 @@ KudzuAnthropicClient >> post: body [
 	| http response contents json |
 	http := ZnClient new.
 	[
-	http
-		url: baseUrl , '/v1/messages';
-		headerAt: 'x-api-key' put: self apiKey;
-		headerAt: 'anthropic-version' put: '2023-06-01';
-		timeout: 600;
-		entity: (ZnEntity
-				 with: (STONJSON toString: body)
-				 type: ZnMimeType applicationJson);
-		post.
-	response := http response ] ensure: [ http close ].
+		http
+			url: baseUrl , '/v1/messages';
+			headerAt: 'x-api-key' put: self apiKey;
+			headerAt: 'anthropic-version' put: '2023-06-01';
+			timeout: 600;
+			entity: (ZnEntity
+					 with: (STONJSON toString: body)
+					 type: ZnMimeType applicationJson);
+			post.
+		response := http response ] ensure: [ http close ].
 	contents := response contents ifNil: [ '' ].
 	contents isString ifFalse: [ contents := contents utf8Decoded ].
 	json := [ STONJSON fromString: contents ]
 		        on: Error
 		        do: [ :ex |
-			        KudzuError signal:
-				        'Unreadable response (HTTP ' , response code printString
-				        , '): ' , (contents first: (contents size min: 500)) ].
+				        KudzuError signal:
+					        'Unreadable response (HTTP ' , response code printString
+					        , '): ' , (contents first: (contents size min: 500)) ].
 	response isSuccess ifFalse: [
-		KudzuError signal:
-			'Anthropic API error (HTTP ' , response code printString , '): '
-			, (self errorMessageIn: json) ].
+			KudzuError signal:
+				'Anthropic API error (HTTP ' , response code printString , '): '
+				, (self errorMessageIn: json) ].
 	^ json
 ]
 
@@ -147,10 +145,10 @@ KudzuAnthropicClient >> withCacheBreakpoint: messages [
 	last := copy last copy.
 	content := last at: 'content'.
 	content isString ifTrue: [
-		content := { (Dictionary new
-			            at: 'type' put: 'text';
-			            at: 'text' put: content;
-			            yourself) } ].
+			content := { (Dictionary new
+				            at: 'type' put: 'text';
+				            at: 'text' put: content;
+				            yourself) } ].
 	content isEmpty ifTrue: [ ^ copy ].
 	content := content copy.
 	block := content last copy.

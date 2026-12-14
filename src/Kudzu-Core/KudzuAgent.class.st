@@ -39,21 +39,21 @@ KudzuAgent >> addUserText: aString [
 	| content last |
 	content := OrderedCollection new.
 	self pendingToolUses do: [ :use |
-		content add: (self
-				 toolResultFor: use
-				 content: 'Interrupted before this tool call ran.'
-				 isError: true) ].
+			content add: (self
+					 toolResultFor: use
+					 content: 'Interrupted before this tool call ran.'
+					 isError: true) ].
 	content add: (Dictionary new
 			 at: 'type' put: 'text';
 			 at: 'text' put: aString;
 			 yourself).
 	(conversation notEmpty and: [
 		 (conversation last at: 'role') = 'user' ]) ifTrue: [
-		last := conversation last.
-		last
-			at: 'content'
-			put: (self contentBlocksOf: last) , content asArray.
-		^ self ].
+			last := conversation last.
+			last
+				at: 'content'
+				put: (self contentBlocksOf: last) , content asArray.
+			^ self ].
 	conversation add: (Dictionary new
 			 at: 'role' put: 'user';
 			 at: 'content' put: content asArray;
@@ -65,10 +65,11 @@ KudzuAgent >> ask: aString [
 	"Start a turn in the background and answer immediately. Follow it through a listener (the Transcript by default) or the chat window."
 
 	self isBusy ifTrue: [
-		^ KudzuError signal:
-			  'Kudzu is busy with another turn. Evaluate Kudzu stop to interrupt it.' ].
-	loopProcess := [ [ self runTurn: aString ] ensure: [ loopProcess := nil ] ]
-		               newProcess.
+			^ KudzuError signal:
+				  'Kudzu is busy with another turn. Evaluate Kudzu stop to interrupt it.' ].
+	loopProcess := [
+	               [ self runTurn: aString ] ensure: [
+		               loopProcess := nil ] ] newProcess.
 	loopProcess
 		priority: Processor userSchedulingPriority;
 		name: 'kudzu agent'.
@@ -94,10 +95,10 @@ KudzuAgent >> contentBlocksOf: aMessage [
 	content := aMessage at: 'content'.
 	^ content isString
 		  ifTrue: [
-			  { (Dictionary new
-				   at: 'type' put: 'text';
-				   at: 'text' put: content;
-				   yourself) } ]
+				  { (Dictionary new
+					   at: 'type' put: 'text';
+					   at: 'text' put: content;
+					   yourself) } ]
 		  ifFalse: [ content asArray ]
 ]
 
@@ -127,9 +128,9 @@ KudzuAgent >> describeInput: input [
 	text := (input size = 1 and: [ input includesKey: 'code' ])
 		        ifTrue: [ input at: 'code' ]
 		        ifFalse: [
-			        [ STONJSON toString: input ]
-				        on: Error
-				        do: [ :ex | input printString ] ].
+				        [ STONJSON toString: input ]
+					        on: Error
+					        do: [ :ex | input printString ] ].
 	^ text size > 2000
 		  ifTrue: [ (text first: 2000) , '...' ]
 		  ifFalse: [ text ]
@@ -139,9 +140,9 @@ KudzuAgent >> describeInput: input [
 KudzuAgent >> emit: aKind text: aString [
 
 	listeners copy do: [ :each |
-		[ each value: aKind value: aString ]
-			on: Error
-			do: [ :ex | "A broken listener must not stop the agent." ] ]
+			[ each value: aKind value: aString ]
+				on: Error
+				do: [ :ex | "A broken listener must not stop the agent." ] ]
 ]
 
 { #category : 'initialization' }
@@ -170,7 +171,8 @@ KudzuAgent >> jobAt: anId [
 
 	^ jobs
 		  at: anId asInteger
-		  ifAbsent: [ KudzuError signal: 'No job with id ' , anId printString ]
+		  ifAbsent: [
+		  KudzuError signal: 'No job with id ' , anId printString ]
 ]
 
 { #category : 'jobs' }
@@ -184,15 +186,15 @@ KudzuAgent >> jobsDescription [
 
 	jobs isEmpty ifTrue: [ ^ 'No jobs.' ].
 	^ String streamContents: [ :stream |
-		  (jobs values asSortedCollection: [ :a :b | a id <= b id ]) do: [
-			  :job |
-			  stream
-				  << job id printString;
-				  << ' ';
-				  << job state;
-				  << ': ';
-				  << job sourcePreview;
-				  cr ] ]
+			  (jobs values asSortedCollection: [ :a :b | a id <= b id ]) do: [
+					  :job |
+					  stream
+						  << job id printString;
+						  << ' ';
+						  << job state;
+						  << ': ';
+						  << job sourcePreview;
+						  cr ] ]
 ]
 
 { #category : 'listeners' }
@@ -246,7 +248,7 @@ KudzuAgent >> pruneJobs [
 { #category : 'listeners' }
 KudzuAgent >> removeListener: aBlock [
 
-	listeners remove: aBlock ifAbsent: [  ]
+	listeners remove: aBlock ifAbsent: [ ]
 ]
 
 { #category : 'interacting' }
@@ -285,10 +287,10 @@ KudzuAgent >> runToolUse: aToolUse [
 	output := [ (self toolbox run: name with: input) asString ]
 		          on: Error
 		          do: [ :ex |
-			          isError := true.
-			          ex description ].
+				          isError := true.
+				          ex description ].
 	output isEmpty ifTrue: [ output := '(no output)' ].
-	output := self truncate: output.
+	output := (self truncate: output) withUnixLineEndings.
 	self emit: #result text: output.
 	^ self toolResultFor: aToolUse content: output isError: isError
 ]
@@ -299,11 +301,11 @@ KudzuAgent >> runTurn: aString [
 	self addUserText: aString.
 	self emit: #user text: aString.
 	maxStepsPerTurn timesRepeat: [
-		([ self step ]
-			 on: KudzuError , NetworkError
-			 do: [ :ex |
-				 self emit: #error text: ex description.
-				 false ]) ifFalse: [ ^ self ] ].
+			([ self step ]
+				 on: KudzuError , NetworkError
+				 do: [ :ex |
+						 self emit: #error text: ex description.
+						 false ]) ifFalse: [ ^ self ] ].
 	self
 		emit: #status
 		text: 'Paused after ' , maxStepsPerTurn printString
@@ -317,7 +319,7 @@ KudzuAgent >> step [
 	| response content toolUses |
 	response := client
 		            complete: conversation asArray
-		            system: self systemPrompt
+		            system: self systemPrompt withUnixLineEndings
 		            tools: self toolSpecs.
 	content := response at: 'content' ifAbsent: [ #(  ) ].
 	content isEmpty ifTrue: [ ^ false ].
@@ -326,8 +328,8 @@ KudzuAgent >> step [
 			 at: 'content' put: content asArray;
 			 yourself).
 	content do: [ :block |
-		(block at: 'type') = 'text' ifTrue: [
-			self emit: #assistant text: (block at: 'text') ] ].
+			(block at: 'type') = 'text' ifTrue: [
+				self emit: #assistant text: (block at: 'text') ] ].
 	toolUses := content select: [ :block |
 		            (block at: 'type') = 'tool_use' ].
 	toolUses isEmpty ifTrue: [ ^ false ].
@@ -347,73 +349,84 @@ KudzuAgent >> stop [
 	process := loopProcess.
 	loopProcess := nil.
 	(process notNil and: [ process isTerminated not ]) ifTrue: [
-		process terminate.
-		self emit: #status text: 'Stopped.' ]
+			process terminate.
+			self emit: #status text: 'Stopped.' ]
 ]
 
 { #category : 'prompt' }
 KudzuAgent >> systemPrompt [
 
 	^ String streamContents: [ :s |
-		  s
-			  << 'You are Kudzu, an agent that lives inside a running Pharo Smalltalk image and grows by changing it. You can define classes, compile methods and change your own behavior while you run. Changes take effect immediately; nothing restarts.';
-			  cr;
-			  cr.
-		  s
-			  << 'Image: ';
-			  << SystemVersion current printString;
-			  << '. Now: ';
-			  << DateAndTime now printString;
-			  << '.';
-			  cr;
-			  cr.
-		  s
-			  << '# How you act';
-			  cr;
-			  << '- Your main tool is eval. It runs Smalltalk code as a job in its own process and answers the printString of the result. Use it to explore the system (Foo comment, Foo selectors, (Foo >> #bar) sourceCode, Foo allSubclasses, SystemNavigation default allImplementorsOf: #bar, allSendersOf:, Smalltalk globals classNamed:), to define classes, to compile methods (Foo compile: ''bar ^ 42'' classified: ''accessing''), and to run tests (FooTest suite run).';
-			  cr;
-			  << '- When code signals an error, its job is suspended with the stack intact, not unwound. Investigate with stack, frame and eval_in_frame. To fix and continue, recompile the broken method with eval and then restart_frame on that method''s frame: it reruns with the new code while the frames below keep their state. You can also return_from_frame, proceed (for resumable exceptions such as MessageNotUnderstood), retry or terminate.';
-			  cr;
-			  << '- A job that runs past its timeout is suspended where it is, so you can see what it was doing, then proceed or terminate it.';
-			  cr;
-			  << '- Terminate suspended jobs once you are done with them.';
-			  cr;
-			  << '- Keep results small: answer just what you need instead of printing large collections or whole classes.';
-			  cr;
-			  cr.
-		  s
-			  << '# What you are made of';
-			  cr;
-			  << '- Your kernel is the Kudzu-Core and Kudzu-UI packages: Kudzu, KudzuAgent (you), KudzuJob, KudzuToolbox, KudzuAnthropicClient, KudzuChatPresenter. Read them to understand yourself. Do not change them unless the user asks: if the kernel breaks, you stop working and the user has to repair you by hand.';
-			  cr;
-			  << '- Everything you add goes in the Kudzu-Growth package. Define classes in it, for example (Object << #KzThing slots: { #name }; package: ''Kudzu-Growth'') install, and check how class definitions work in this image if that fails. Methods you add to other classes, kernel classes included, go in the protocol ''*Kudzu-Growth''.';
-			  cr;
-			  << '- To give yourself a new tool, compile a one-argument method on KudzuToolbox in the protocol ''*Kudzu-Growth'', with a pragma like <kudzuTool: ''name'' description: ''What it does.'' parameters: #( #( #arg #string ''What arg is.'' #required ) )>. It receives the tool input as a Dictionary with String keys, answers a String, and can use the variable agent (you). It is offered to you from your next step on. Read KudzuToolbox for examples.';
-			  cr;
-			  << '- Kudzu agent is you. Kudzu agent notes is a short text included in this prompt; change it with Kudzu agent notes: ''...'' to remember things across conversations.';
-			  cr;
-			  << '- The image is not saved automatically. Smalltalk snapshot: true andQuit: false saves it. Your code also lives in a git repository managed by Iceberg; ask the user before committing.';
-			  cr;
-			  cr.
-		  s
-			  << '# Talking to the user';
-			  cr;
-			  << 'The user talks to you through a chat window or a Playground. Be concise, and say what you changed in the image.';
-			  cr.
-		  notes isEmpty ifFalse: [
 			  s
+				  <<
+					  'You are Kudzu, an agent that lives inside a running Pharo Smalltalk image and grows by changing it. You can define classes, compile methods and change your own behavior while you run. Changes take effect immediately; nothing restarts.';
 				  cr;
-				  << '# Your notes';
+				  cr.
+			  s
+				  << 'Image: ';
+				  << SystemVersion current printString;
+				  << '. Now: ';
+				  << DateAndTime now printString;
+				  << '.';
 				  cr;
-				  << notes;
-				  cr ] ]
+				  cr.
+			  s
+				  << '# How you act';
+				  cr;
+				  <<
+					  '- Your main tool is eval. It runs Smalltalk code as a job in its own process and answers the printString of the result. Use it to explore the system (Foo comment, Foo selectors, (Foo >> #bar) sourceCode, Foo allSubclasses, SystemNavigation default allImplementorsOf: #bar, allSendersOf:, Smalltalk globals classNamed:), to define classes, to compile methods (Foo compile: ''bar ^ 42'' classified: ''accessing''), and to run tests (FooTest suite run).';
+				  cr;
+				  <<
+					  '- When code signals an error, its job is suspended with the stack intact, not unwound. Investigate with stack, frame and eval_in_frame. To fix and continue, recompile the broken method with eval and then restart_frame on that method''s frame: it reruns with the new code while the frames below keep their state. You can also return_from_frame, proceed (for resumable exceptions such as MessageNotUnderstood), retry or terminate.';
+				  cr;
+				  <<
+					  '- A job that runs past its timeout is suspended where it is, so you can see what it was doing, then proceed or terminate it.';
+				  cr;
+				  << '- Terminate suspended jobs once you are done with them.';
+				  cr;
+				  <<
+					  '- Keep results small: answer just what you need instead of printing large collections or whole classes.';
+				  cr;
+				  cr.
+			  s
+				  << '# What you are made of';
+				  cr;
+				  <<
+					  '- Your kernel is the Kudzu-Core and Kudzu-UI packages: Kudzu, KudzuAgent (you), KudzuJob, KudzuToolbox, KudzuAnthropicClient, KudzuChatPresenter. Read them to understand yourself. Do not change them unless the user asks: if the kernel breaks, you stop working and the user has to repair you by hand.';
+				  cr;
+				  <<
+					  '- Everything you add goes in the Kudzu-Growth package. Define classes in it, for example (Object << #KzThing slots: { #name }; package: ''Kudzu-Growth'') install, and check how class definitions work in this image if that fails. Methods you add to other classes, kernel classes included, go in the protocol ''*Kudzu-Growth''.';
+				  cr;
+				  <<
+					  '- To give yourself a new tool, compile a one-argument method on KudzuToolbox in the protocol ''*Kudzu-Growth'', with a pragma like <kudzuTool: ''name'' description: ''What it does.'' parameters: #( #( #arg #string ''What arg is.'' #required ) )>. It receives the tool input as a Dictionary with String keys, answers a String, and can use the variable agent (you). It is offered to you from your next step on. Read KudzuToolbox for examples.';
+				  cr;
+				  <<
+					  '- Kudzu agent is you. Kudzu agent notes is a short text included in this prompt; change it with Kudzu agent notes: ''...'' to remember things across conversations.';
+				  cr;
+				  <<
+					  '- The image is not saved automatically. Smalltalk snapshot: true andQuit: false saves it. Your code also lives in a git repository managed by Iceberg; ask the user before committing.';
+				  cr;
+				  cr.
+			  s
+				  << '# Talking to the user';
+				  cr;
+				  <<
+					  'The user talks to you through a chat window or a Playground. Be concise, and say what you changed in the image.';
+				  cr.
+			  notes isEmpty ifFalse: [
+					  s
+						  cr;
+						  << '# Your notes';
+						  cr;
+						  << notes;
+						  cr ] ]
 ]
 
 { #category : 'jobs' }
 KudzuAgent >> terminateJob: aJob [
 
 	aJob terminate.
-	jobs removeKey: aJob id ifAbsent: [  ]
+	jobs removeKey: aJob id ifAbsent: [ ]
 ]
 
 { #category : 'tools' }
@@ -446,8 +459,8 @@ KudzuAgent >> truncate: aString [
 	limit := 12000.
 	^ aString size > limit
 		  ifTrue: [
-			  (aString first: limit) , '
+				  (aString first: limit) , '
 ... (truncated; ' , (aString size - limit) printString
-			  , ' more characters)' ]
+				  , ' more characters)' ]
 		  ifFalse: [ aString ]
 ]

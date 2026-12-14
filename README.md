@@ -47,6 +47,27 @@ A turn runs in its own process, so the image stays usable while the agent works.
 
 **Hot swapping.** Each step of a turn is a fresh message send, so changes to the agent's own methods take effect from the next step.
 
+## Tests
+
+Run the tests from the Test Runner in the image, or from a shell:
+
+```sh
+scripts/test.sh
+```
+
+Like the format script below, it needs `PHARO_VM` and `PHARO_IMAGE` (or Pharo installed under `/opt/pharo`) and works on a copy of the image. CI runs both scripts on every pull request and push to main.
+
+## Formatting
+
+The code in `src/` is formatted with Pharo's own formatter, the one behind the browser's Format command. To format it from a shell:
+
+```sh
+scripts/format.sh           # rewrite src/
+scripts/format.sh --check   # exit 1 if anything is not formatted
+```
+
+The script needs a Pharo VM and a Pharo 13 image: set `PHARO_VM` and `PHARO_IMAGE`, or install them at `/opt/pharo/vm/bin/pharo` and `/opt/pharo/image/Pharo.image`. It works on a copy of the image. A method whose formatted source would not compile to the same code is left alone and reported.
+
 ## Status
 
 This first version was written without a Pharo image to run it in, so expect to fix a few things on first load. The parts most likely to need adjusting are the ones that lean on Pharo internals:

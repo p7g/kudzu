@@ -80,8 +80,7 @@ KudzuChatPresenter >> initializeWindow: aWindowPresenter [
 	aWindowPresenter
 		title: 'Kudzu';
 		initialExtent: 800 @ 600;
-		whenClosedDo: [
-			agent ifNotNil: [ agent removeListener: listener ] ]
+		whenClosedDo: [ agent ifNotNil: [ agent removeListener: listener ] ]
 ]
 
 { #category : 'initialization' }
