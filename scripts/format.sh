@@ -33,9 +33,10 @@ cp "${image%.image}.changes" "$work/format.changes"
 cp "$(dirname "$image")"/*.sources "$work/"
 
 status=0
-KUDZU_SRC="$root/src" KUDZU_OUT="$work/out" \
+# Run in $work, so that anything the image writes (PharoDebug.log, ...) stays out of the caller's directory.
+(cd "$work" && KUDZU_SRC="$root/src" KUDZU_OUT="$work/out" \
   "$vm" --headless "$work/format.image" st --quit "$root/scripts/format.st" \
-  > "$work/log" 2>&1 || status=$?
+  > "$work/log" 2>&1) || status=$?
 grep -vE '^(MetacelloNotification|Fetched|Loaded|Loading)' "$work/log" || true
 [ $status = 0 ] && [ -d "$work/out" ] || { echo "Formatting failed; src/ is unchanged." >&2; exit 2; }
 

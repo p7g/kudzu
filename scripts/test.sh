@@ -19,9 +19,10 @@ cp "${image%.image}.changes" "$work/test.changes"
 cp "$(dirname "$image")"/*.sources "$work/"
 
 status=0
-KUDZU_SRC="$root/src" \
+# Run in $work, so that anything the image writes (PharoDebug.log, ...) stays out of the caller's directory.
+(cd "$work" && KUDZU_SRC="$root/src" \
   "$vm" --headless "$work/test.image" st --quit "$root/scripts/test.st" \
-  > "$work/log" 2>&1 || status=$?
+  > "$work/log" 2>&1) || status=$?
 grep -vE '^(MetacelloNotification|Fetched|Loaded|Loading)' "$work/log" || true
 # The image can quit without finishing the script and still exit 0, so insist on the summary.
 if ! grep -qE '^[0-9]+ passed, [0-9]+ failed$' "$work/log"; then
