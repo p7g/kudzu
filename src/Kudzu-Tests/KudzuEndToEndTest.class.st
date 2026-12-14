@@ -94,26 +94,43 @@ KudzuEndToEndTest >> lastToolResultsOf: aBody [
 ]
 
 { #category : 'helpers' }
+KudzuEndToEndTest >> reply: contentBlocks stopReason: aString [
+
+	^ Dictionary new
+		  at: 'content' put: contentBlocks;
+		  at: 'stop_reason' put: aString;
+		  yourself
+]
+
+{ #category : 'helpers' }
 KudzuEndToEndTest >> respondTo: aRequest [
 
-	| body content reply |
+	| body content stopReason reply |
 	requests add: aRequest.
 	body := self bodyOf: aRequest.
 	script isEmpty ifTrue: [
 		^ self respondWithError: 'The test script has no more replies.' ].
-	content := script removeFirst value: body.
+	"A failed assertion in the script must not look like a server error, which the agent would retry."
+	content := [ script removeFirst value: body ]
+		           on: Error , TestFailure
+		           do: [ :ex |
+			           ^ self respondWithError:
+				             'The test script failed: ' , ex description ].
+	"An entry can answer a Dictionary with content and stop_reason, to choose the stop reason."
+	content isDictionary ifTrue: [
+			stopReason := content at: 'stop_reason'.
+			content := content at: 'content' ].
 	reply := Dictionary new
 		         at: 'id' put: 'msg_' , requests size printString;
 		         at: 'type' put: 'message';
 		         at: 'role' put: 'assistant';
 		         at: 'model' put: (body at: 'model');
 		         at: 'content' put: content;
-		         at: 'stop_reason'
-		         put:
-			         ((content anySatisfy: [ :block |
-					           (block at: 'type') = 'tool_use' ])
-				          ifTrue: [ 'tool_use' ]
-				          ifFalse: [ 'end_turn' ]);
+		         at: 'stop_reason' put: (stopReason ifNil: [
+						          (content anySatisfy: [ :block |
+								           (block at: 'type' ifAbsent: [ nil ]) = 'tool_use' ])
+							          ifTrue: [ 'tool_use' ]
+							          ifFalse: [ 'end_turn' ] ]);
 		         yourself.
 	^ ZnResponse ok: (ZnEntity
 			   with: (STONJSON toString: reply)
@@ -123,8 +140,14 @@ KudzuEndToEndTest >> respondTo: aRequest [
 { #category : 'helpers' }
 KudzuEndToEndTest >> respondWithError: aString [
 
+	^ self respondWithStatus: 400 error: aString
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> respondWithStatus: anInteger error: aString [
+
 	| response |
-	response := ZnResponse statusCode: 400.
+	response := ZnResponse statusCode: anInteger.
 	response entity: (ZnEntity
 			 with: (STONJSON toString: (Dictionary new
 						   at: 'type' put: 'error';
@@ -161,7 +184,15 @@ KudzuEndToEndTest >> setUp [
 	agent client
 		baseUrl: 'http://127.0.0.1:' , server port printString;
 		apiKey: 'sk-test'.
+	agent retryDelays: #( 0.01 0.01 ).
 	agent addListener: [ :kind :text | events add: kind -> text ]
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> statusIncludes: aString [
+
+	^ (self eventsOfKind: #status) anySatisfy: [ :text |
+		  text includesSubstring: aString ]
 ]
 
 { #category : 'helpers' }
@@ -196,6 +227,51 @@ KudzuEndToEndTest >> testApiErrorEndsTurn [
 				 (text includesSubstring: 'HTTP 400') and: [
 					 text includesSubstring: 'something is wrong' ] ]).
 	self deny: agent isBusy
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testCutOffTextEndsTurn [
+
+	script add: [ :body |
+			self
+				reply: { (self text: 'A long answer that') }
+				stopReason: 'max_tokens' ].
+	agent runTurn: 'Write.'.
+	self assert: requests size equals: 1.
+	self assert: (self statusIncludes: 'cut off').
+	self assert: (agent conversation last at: 'role') equals: 'assistant'
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testCutOffToolUseIsNotRun [
+	"When a reply reaches max_tokens, only its last block can be incomplete. Tool calls before it run; the last one is answered with an error instead."
+
+	script
+		add: [ :body |
+				self
+					reply: {
+							(self toolUse: 1 name: 'eval' input: { ('code' -> '3 + 4') }).
+							(self
+								 toolUse: 2
+								 name: 'eval'
+								 input: { ('code' -> 'KudzuTestTarget new answer') }) }
+					stopReason: 'max_tokens' ];
+		add: [ :body |
+				| results |
+				results := self lastToolResultsOf: body.
+				self assert: results size equals: 2.
+				self assert:
+						((results first at: 'content') includesSubstring: 'Result: 7').
+				self deny: (results first at: 'is_error').
+				self assert:
+						((results second at: 'content') includesSubstring: 'max_tokens').
+				self assert: (results second at: 'is_error').
+				{ (self text: 'Done.') } ].
+	agent runTurn: 'Go.'.
+	self assert: script isEmpty.
+	requests do: [ :request | self assertWellFormed: request ].
+	self assert: agent jobs size equals: 1.
+	self assert: (self statusIncludes: 'cut off')
 ]
 
 { #category : 'tests' }
@@ -259,6 +335,19 @@ KudzuEndToEndTest >> testFixAndContinue [
 ]
 
 { #category : 'tests' }
+KudzuEndToEndTest >> testGivesUpAfterRetries [
+
+	server onRequestRespond: [ :request |
+			requests add: request.
+			self respondWithStatus: 529 error: 'Overloaded' ].
+	agent runTurn: 'Hello'.
+	self assert: requests size equals: 3.
+	self assert: ((self eventsOfKind: #error) anySatisfy: [ :text |
+			 text includesSubstring: 'HTTP 529' ]).
+	self deny: agent isBusy
+]
+
+{ #category : 'tests' }
 KudzuEndToEndTest >> testPausedTurnContinues [
 	"A turn that runs out of steps ends with tool results and no model reply. The next user message must join that user message rather than start a second one in a row, or the API rejects the conversation."
 
@@ -273,6 +362,79 @@ KudzuEndToEndTest >> testPausedTurnContinues [
 	agent runTurn: 'continue'.
 	self assert: requests size equals: 2.
 	requests do: [ :request | self assertWellFormed: request ]
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testRefusalIsNotKept [
+
+	script add: [ :body |
+		self reply: { (self text: 'Partial') } stopReason: 'refusal' ].
+	agent runTurn: 'Hello'.
+	self assert: agent conversation size equals: 1.
+	self assert: (agent conversation last at: 'role') equals: 'user'.
+	self assert: (self eventsOfKind: #assistant) isEmpty.
+	self assert: (self statusIncludes: 'refusal')
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testRetriesOverloadedApi [
+	"The first failure asks for a delay with Retry-After, the second leaves it to the agent's retryDelays."
+
+	| failures |
+	failures := 0.
+	script add: [ :body | { (self text: 'Hi.') } ].
+	server onRequestRespond: [ :request |
+			failures < 2
+				ifTrue: [
+						| response |
+						failures := failures + 1.
+						requests add: request.
+						response := self respondWithStatus: 529 error: 'Overloaded'.
+						failures = 1 ifTrue: [
+							response headers at: 'Retry-After' put: '0' ].
+						response ]
+				ifFalse: [ self respondTo: request ] ].
+	agent runTurn: 'Hello'.
+	self assert: requests size equals: 3.
+	requests do: [ :request | self assertWellFormed: request ].
+	self assert: (self eventsOfKind: #error) isEmpty.
+	self assert: (self statusIncludes: 'Retrying in 0 s (1/2)').
+	self assert: (self statusIncludes: 'Retrying in 0.01 s (2/2)').
+	self assert: (self eventsOfKind: #assistant) last equals: 'Hi.'
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testSystemPromptIsStable [
+	"The API caches requests by their prefix, so the tools and system prompt must not change between the steps of a turn."
+
+	| first second |
+	script
+		add: [ :body |
+			{ (self toolUse: 1 name: 'eval' input: { ('code' -> '3 + 4') }) } ];
+		add: [ :body | { (self text: 'Seven.') } ].
+	agent runTurn: 'Add.'.
+	self assert: requests size equals: 2.
+	first := self bodyOf: requests first.
+	second := self bodyOf: requests second.
+	self
+		assert: (self systemTextOf: first)
+		equals: (self systemTextOf: second).
+	self assert: (first at: 'tools') equals: (second at: 'tools')
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testUnexpectedErrorEndsTurn [
+	"An error that is not one of Kudzu's own ends the turn with a short stack, instead of leaving the agent's process stuck in a debugger."
+
+	script add: [ :body |
+			{ (Dictionary new
+				 at: 'text' put: 'A block with no type';
+				 yourself) } ].
+	agent runTurn: 'Hello'.
+	self assert: ((self eventsOfKind: #error) anySatisfy: [ :text |
+				 (text includesSubstring: 'KudzuAgent>>step') and: [
+					 (text includes: Character cr) not ] ]).
+	self deny: agent isBusy
 ]
 
 { #category : 'helpers' }

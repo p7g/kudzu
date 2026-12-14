@@ -19,7 +19,8 @@ Class {
 		'loopProcess',
 		'notes',
 		'maxStepsPerTurn',
-		'defaultTimeout'
+		'defaultTimeout',
+		'retryDelays'
 	],
 	#category : 'Kudzu-Core',
 	#package : 'Kudzu-Core'
@@ -108,6 +109,18 @@ KudzuAgent >> conversation [
 	^ conversation
 ]
 
+{ #category : 'loop' }
+KudzuAgent >> cutOffToolResultFor: aToolUse [
+	"The reply ended in this tool call when it reached max_tokens, so its input may be incomplete. Don't run it; tell the model, so that it can send it again."
+
+	self emit: #tool text: (aToolUse at: 'name') , ' (not run: cut off)'.
+	^ self
+		  toolResultFor: aToolUse
+		  content:
+		  'Not run: your reply reached max_tokens while writing this tool call, so its input may be incomplete. Send it again; if it was long, split it into smaller calls.'
+		  isError: true
+]
+
 { #category : 'accessing' }
 KudzuAgent >> defaultTimeout [
 	"Seconds a job may run before it is suspended, unless a tool call says otherwise."
@@ -119,6 +132,36 @@ KudzuAgent >> defaultTimeout [
 KudzuAgent >> defaultTimeout: seconds [
 
 	defaultTimeout := seconds
+]
+
+{ #category : 'private' }
+KudzuAgent >> describeError: anError [
+	"Describe an error that ended a turn. Errors from Kudzu's own checks (API errors, bad job numbers) explain themselves. Anything else is probably a bug, perhaps in code I changed, so show where it happened."
+
+	^ String streamContents: [ :stream |
+			  stream << ([
+				   (anError isKindOf: KudzuError)
+					   ifTrue: [ anError messageText ]
+					   ifFalse: [ anError description ] ]
+				   on: Error
+				   do: [ :ex | anError class name ]).
+			  (anError isKindOf: KudzuError) ifFalse: [
+					  | frames |
+					  frames := [ anError signalerContext stack ]
+						            on: Error
+						            do: [ :ex | #(  ) ].
+					  (frames first: (frames size min: 8)) do: [ :each |
+							  stream
+								  lf;
+								  << '  ';
+								  <<
+									  ([ "A block's printString is its whole source; its method is enough."
+										   each isBlockContext
+											   ifTrue: [
+												   '[] in ' , each methodClass name , '>>' , each selector ]
+											   ifFalse: [ each printString ] ]
+										   on: Error
+										   do: [ :ex | '<frame>' ]) ] ] ]
 ]
 
 { #category : 'private' }
@@ -157,6 +200,7 @@ KudzuAgent >> initialize [
 	notes := ''.
 	maxStepsPerTurn := 50.
 	defaultTimeout := 30.
+	retryDelays := #( 2 4 8 16 32 ).
 	self addListener: [ :kind :text | self log: kind text: text ]
 ]
 
@@ -251,6 +295,38 @@ KudzuAgent >> removeListener: aBlock [
 	listeners remove: aBlock ifAbsent: [ ]
 ]
 
+{ #category : 'loop' }
+KudzuAgent >> request [
+	"Send the conversation to the model and answer its reply. Rate limits, overload, server and network errors are retried after the delays in retryDelays, or after as long as the API asks for."
+
+	| attempt |
+	attempt := 0.
+	^ [
+		  client
+			  complete: conversation asArray
+			  system: self systemPrompt withUnixLineEndings
+			  tools: self toolSpecs ]
+		  on: KudzuApiError , NetworkError
+		  do: [ :ex |
+				  | delay |
+				  ((ex isKindOf: NetworkError) or: [ ex isRetryable ]) ifFalse: [
+					  ex pass ].
+				  attempt >= retryDelays size ifTrue: [ ex pass ].
+				  attempt := attempt + 1.
+				  delay := ((ex isKindOf: KudzuApiError) and: [
+					            ex retryAfter notNil ])
+					           ifTrue: [ ex retryAfter ]
+					           ifFalse: [ retryDelays at: attempt ].
+				  self
+					  emit: #status
+					  text:
+						  'Retrying in ' , delay printString , ' s ('
+						  , attempt printString , '/' , retryDelays size printString
+						  , '): ' , ex messageText.
+				  (Delay forMilliseconds: (delay * 1000) rounded) wait.
+				  ex retry ]
+]
+
 { #category : 'interacting' }
 KudzuAgent >> reset [
 	"Forget the conversation and terminate all jobs. Notes are kept."
@@ -259,6 +335,19 @@ KudzuAgent >> reset [
 	jobs do: [ :job | job terminate ].
 	jobs := Dictionary new.
 	conversation := OrderedCollection new
+]
+
+{ #category : 'accessing' }
+KudzuAgent >> retryDelays [
+	"Seconds to wait before each retry of a failed request. Its size is how many times a request is retried."
+
+	^ retryDelays
+]
+
+{ #category : 'accessing' }
+KudzuAgent >> retryDelays: anArray [
+
+	retryDelays := anArray
 ]
 
 { #category : 'jobs' }
@@ -302,9 +391,9 @@ KudzuAgent >> runTurn: aString [
 	self emit: #user text: aString.
 	maxStepsPerTurn timesRepeat: [
 			([ self step ]
-				 on: KudzuError , NetworkError
+				 on: Error
 				 do: [ :ex |
-						 self emit: #error text: ex description.
+						 self emit: #error text: (self describeError: ex).
 						 false ]) ifFalse: [ ^ self ] ].
 	self
 		emit: #status
@@ -316,11 +405,14 @@ KudzuAgent >> runTurn: aString [
 KudzuAgent >> step [
 	"Make one request to the model and run the tools it asks for. Answer whether the turn should go on."
 
-	| response content toolUses |
-	response := client
-		            complete: conversation asArray
-		            system: self systemPrompt withUnixLineEndings
-		            tools: self toolSpecs.
+	| response stopReason content toolUses cutOff |
+	response := self request.
+	stopReason := response at: 'stop_reason' ifAbsent: [ nil ].
+	stopReason = 'refusal' ifTrue: [ "The API may stop a reply part-way for safety reasons. Don't keep the partial reply: sending it back would only be refused again."
+			self
+				emit: #status
+				text: 'The model stopped its reply (stop reason: refusal).'.
+			^ false ].
 	content := response at: 'content' ifAbsent: [ #(  ) ].
 	content isEmpty ifTrue: [ ^ false ].
 	conversation add: (Dictionary new
@@ -332,11 +424,21 @@ KudzuAgent >> step [
 				self emit: #assistant text: (block at: 'text') ] ].
 	toolUses := content select: [ :block |
 		            (block at: 'type') = 'tool_use' ].
+	cutOff := stopReason = 'max_tokens'.
+	cutOff ifTrue: [
+			self
+				emit: #status
+				text:
+					'The reply reached the limit of ' , client maxTokens printString
+					,
+					' tokens and was cut off. Raise it with Kudzu agent client maxTokens: if this keeps happening.' ].
 	toolUses isEmpty ifTrue: [ ^ false ].
 	conversation add: (Dictionary new
 			 at: 'role' put: 'user';
-			 at: 'content'
-			 put: (toolUses collect: [ :use | self runToolUse: use ]) asArray;
+			 at: 'content' put: (toolUses collect: [ :use |
+							  (cutOff and: [ use == content last ])
+								  ifTrue: [ self cutOffToolResultFor: use ]
+								  ifFalse: [ self runToolUse: use ] ]) asArray;
 			 yourself).
 	^ true
 ]
@@ -362,12 +464,11 @@ KudzuAgent >> systemPrompt [
 					  'You are Kudzu, an agent that lives inside a running Pharo Smalltalk image and grows by changing it. You can define classes, compile methods and change your own behavior while you run. Changes take effect immediately; nothing restarts.';
 				  cr;
 				  cr.
+			  "Keep this prompt the same from one request to the next: the API caches requests by their prefix, so a prompt that changed every step would make every step pay full price for the whole conversation. Notes are the one deliberate exception, and they change rarely."
 			  s
 				  << 'Image: ';
 				  << SystemVersion current printString;
-				  << '. Now: ';
-				  << DateAndTime now printString;
-				  << '.';
+				  << '. Evaluate DateAndTime now when you need the time.';
 				  cr;
 				  cr.
 			  s

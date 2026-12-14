@@ -47,6 +47,10 @@ A turn runs in its own process, so the image stays usable while the agent works.
 
 **Hot swapping.** Each step of a turn is a fresh message send, so changes to the agent's own methods take effect from the next step.
 
+**Failures.** Requests that fail with a rate limit, overload, server or network error are retried, after the delays in `Kudzu agent retryDelays` or as long as the API asks. A reply that reaches `max_tokens` is kept, but a tool call it was cut off in is not run; the model is told so and can send it again. Any other error ends the turn and is reported with the top of its stack, so the next turn can start.
+
+**Prompt caching.** The system prompt and the end of the conversation are cache breakpoints. The cache matches requests by their prefix, so the system prompt holds nothing that changes from one request to the next (not even the time).
+
 ## Tests
 
 Run the tests from the Test Runner in the image, or from a shell:
@@ -70,11 +74,6 @@ The script needs a Pharo VM and a Pharo 13 image: set `PHARO_VM` and `PHARO_IMAG
 
 ## Status
 
-This first version was written without a Pharo image to run it in, so expect to fix a few things on first load. The parts most likely to need adjusting are the ones that lean on Pharo internals:
+The kernel loads and its tests pass on Pharo 13.1, and CI runs them on every pull request. A fix-and-continue turn runs end to end through the chat window against a scripted stand-in for the Messages API.
 
-- `KudzuJob>>restartFrameAt:` and `returnFromFrameAt:value:` (`Process>>popTo:`, `restartTopWith:`, `return:value:`)
-- `KudzuJob>>isCompileError:` (which exception classes the compiler signals in your Pharo version)
-- `KudzuJob>>markedSourceOf:` and `printTemporariesOf:on:` (`Context>>sourceNodeExecuted`, `tempNames`)
-- `KudzuChatPresenter` (Spec 2 API)
-
-`KudzuJobTest` covers the job machinery, so running it is the quickest way to find out what needs fixing. Or let the agent fix itself: that is the point.
+Not built yet, and meant to be grown by the agent rather than added to the kernel: saving the conversation outside the image, and compacting it before it outgrows the model's context window. Until then a long conversation ends in API errors, and `Kudzu reset` starts a new one.

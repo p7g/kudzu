@@ -6,7 +6,9 @@ The API key comes from the ANTHROPIC_API_KEY environment variable unless one is 
 	Kudzu agent client apiKey: 'sk-ant-...'.
 	Kudzu agent client model: 'claude-sonnet-5-5'.
 
-I mark the system prompt and the end of the conversation as cache breakpoints, so each step of a turn only pays full price for what is new.
+I mark the system prompt and the end of the conversation as cache breakpoints, so each step of a turn only pays full price for what is new. That only works while the tools and the system prompt stay the same from one request to the next: the cache matches requests by their prefix.
+
+An error answer from the API is signaled as a KudzuApiError; the agent decides whether to retry it.
 "
 Class {
 	#name : 'KudzuAnthropicClient',
@@ -87,6 +89,12 @@ KudzuAnthropicClient >> initialize [
 ]
 
 { #category : 'accessing' }
+KudzuAnthropicClient >> maxTokens [
+
+	^ maxTokens
+]
+
+{ #category : 'accessing' }
 KudzuAnthropicClient >> maxTokens: anInteger [
 
 	maxTokens := anInteger
@@ -124,15 +132,35 @@ KudzuAnthropicClient >> post: body [
 	contents isString ifFalse: [ contents := contents utf8Decoded ].
 	json := [ STONJSON fromString: contents ]
 		        on: Error
-		        do: [ :ex |
-				        KudzuError signal:
-					        'Unreadable response (HTTP ' , response code printString
-					        , '): ' , (contents first: (contents size min: 500)) ].
+		        do: [ :ex | nil ].
 	response isSuccess ifFalse: [
+			^ KudzuApiError new
+				  statusCode: response code;
+				  retryAfter: (self retryAfterIn: response);
+				  signal:
+					  'Anthropic API error (HTTP ' , response code printString
+					  , '): ' , (json
+							   ifNil: [ contents first: (contents size min: 500) ]
+							   ifNotNil: [ self errorMessageIn: json ]) ].
+	json ifNil: [
 			KudzuError signal:
-				'Anthropic API error (HTTP ' , response code printString , '): '
-				, (self errorMessageIn: json) ].
+				'Unreadable response (HTTP ' , response code printString , '): '
+				, (contents first: (contents size min: 500)) ].
 	^ json
+]
+
+{ #category : 'private' }
+KudzuAnthropicClient >> retryAfterIn: aResponse [
+	"Answer the seconds of the response's Retry-After header, or nil if it has none that is a number."
+
+	| value |
+	value := aResponse headers at: 'Retry-After' ifAbsent: [ ^ nil ].
+	value := [ value trimBoth asNumber ]
+		         on: Error
+		         do: [ :ex | nil ].
+	^ (value isNumber and: [ value >= 0 ])
+		  ifTrue: [ value ]
+		  ifFalse: [ nil ]
 ]
 
 { #category : 'private' }
