@@ -63,6 +63,8 @@ scripts/test.sh
 
 Like the format script below, it needs `PHARO_VM` and `PHARO_IMAGE` (or Pharo installed under `/opt/pharo`) and works on a copy of the image. CI runs both scripts on every pull request and push to main.
 
+To check a setup against the real API, `scripts/try.sh [model]` (default `claude-haiku-5-5`) has the model do three small things: a plain eval, fix-and-continue on a broken method, and growing a new tool. It prints what the agent does and the tokens each request used, and exits 1 if any of the three didn't happen. It needs `ANTHROPIC_API_KEY`, and spends a little of it.
+
 ## Formatting
 
 The code in `src/` is formatted with Pharo's own formatter, the one behind the browser's Format command. To format it from a shell:
