@@ -7,6 +7,8 @@ Code that I evaluate runs as a KudzuJob, which parks on errors instead of unwind
 
 The system prompt and the tools list are fixed for a conversation: the model's thinking blocks are bound to both, and sending one back with either changed is rejected. So I read the system prompt once per conversation, and only add to the tools list. A tool that appears during a conversation is added as a deferred tool, which the model finds with tool search. A tool whose definition changes is redefined in a system message appended to the conversation. Kudzu reset starts a new conversation, which picks up everything as it is.
 
+My client (a KudzuClient) talks to the model. I speak the Messages API to it; a client for another API translates. If the API has no tool search, nothing is deferred: a new tool is added loaded, and the model is told about it in a system message.
+
 Listeners receive what happens during a turn as (kind, text) pairs, where kind is #user, #assistant, #tool, #result, #error or #status. Each is called from a process of its own, so a listener that blocks (on a lock that a suspended job holds, say) doesn't stop me.
 "
 Class {
@@ -100,6 +102,7 @@ KudzuAgent >> client [
 
 { #category : 'accessing' }
 KudzuAgent >> client: aClient [
+	"Use aClient (a KudzuClient) from the next request on. The system prompt and tools of a conversation depend on the client, and a conversation with one API can't be continued with another, so reset after changing it."
 
 	client := aClient
 ]
@@ -430,7 +433,7 @@ KudzuAgent >> runTurn: aString [
 
 { #category : 'conversation' }
 KudzuAgent >> startConversation [
-	"Read the system prompt and the tools for a new conversation. They stay as they are until reset, except that tools are added (see updateTools)."
+	"Read the system prompt and the tools for a new conversation. They stay as they are until reset, except that tools are added (see updateTools). If my client has no tool search, every tool is loaded and there is no tool search tool."
 
 	| toolbox kernel grown |
 	prompt := self systemPrompt withUnixLineEndings.
@@ -445,11 +448,13 @@ KudzuAgent >> startConversation [
 	kernel , grown do: [ :spec |
 		shownTools at: (spec at: 'name') put: spec ].
 	tools := OrderedCollection new.
-	tools
-		addAll: kernel;
-		add: self toolSearchTool.
-	grown size > loadedToolLimit
-		ifTrue: [ grown do: [ :spec | tools add: (self deferred: spec) ] ]
+	tools addAll: kernel.
+	client supportsToolSearch
+		ifTrue: [
+				tools add: self toolSearchTool.
+				grown size > loadedToolLimit
+					ifTrue: [ grown do: [ :spec | tools add: (self deferred: spec) ] ]
+					ifFalse: [ tools addAll: grown ] ]
 		ifFalse: [ tools addAll: grown ].
 	betas := Set new
 ]
@@ -551,7 +556,7 @@ KudzuAgent >> systemPrompt [
 				  << '# What you are made of';
 				  cr;
 				  <<
-					  '- You started as the Kudzu-Core and Kudzu-UI packages: Kudzu, KudzuAgent (you), KudzuJob, KudzuListener, KudzuToolbox, KudzuAnthropicClient, KudzuChatPresenter. Read them to understand yourself. You may change anything, these included. Each step of a turn runs the newest version of your methods, so a broken change to the code that runs your turns stops you at your next step, and the user has to repair you by hand. Check such changes before you rely on them (Kudzu-Tests has tests of these classes), and tell the user when you make them.';
+					  '- You started as the Kudzu-Core and Kudzu-UI packages: Kudzu, KudzuAgent (you), KudzuJob, KudzuListener, KudzuToolbox, KudzuChatPresenter, and the clients of the model APIs: KudzuClient and its subclasses (Kudzu agent client is the one you use). Read them to understand yourself. You may change anything, these included. Each step of a turn runs the newest version of your methods, so a broken change to the code that runs your turns stops you at your next step, and the user has to repair you by hand. Check such changes before you rely on them (Kudzu-Tests has tests of these classes), and tell the user when you make them.';
 				  cr;
 				  <<
 					  '- Put what you add in packages whose names start with Kudzu-, organized as you see fit. For example (Object << #KzThing slots: { #name }; package: ''Kudzu-Memory'') install defines a class in Kudzu-Memory; check how class definitions work in this image if that fails. A method you add to a class of another package goes in an extension protocol named after your package, such as ''*Kudzu-Memory'', so that it is saved with your package. Add each new package to BaselineOfKudzu and to Kudzu''s Iceberg repository: code outside them can''t be committed or loaded into a fresh image.';
@@ -559,8 +564,7 @@ KudzuAgent >> systemPrompt [
 				  <<
 					  '- To give yourself a new tool, compile a one-argument method on KudzuToolbox, in an extension protocol of one of your packages, with a pragma like <kudzuTool: ''name'' description: ''What it does.'' parameters: #( #( #arg #string ''What arg is.'' #required ) )>. It receives the tool input as a Dictionary with String keys, answers a String, and can use the variable agent (you). It is offered to you from your next step on. Read KudzuToolbox for examples.';
 				  cr;
-				  <<
-					  '- Some of your tools are deferred: you see them only after finding them with tool_search_tool_bm25. Every tool added during a conversation is deferred, so search for a tool you have just made (by its name) before calling it. If you change the name, description or parameters of a tool, the new definition is sent to you in a system message.';
+				  << self toolsNote;
 				  cr;
 				  <<
 					  '- This prompt is read once per conversation. Kudzu agent is you; KudzuAgent>>systemPrompt is this prompt, and a change to it takes effect in the next conversation (Kudzu reset).';
@@ -569,7 +573,7 @@ KudzuAgent >> systemPrompt [
 					  '- When you learn something a future version of you would need, put it where that version will meet it: a fact about a class or method in its comment, a fact every conversation needs in this prompt, rarely and briefly. Otherwise leave it out.';
 				  cr;
 				  <<
-					  '- The image is not saved automatically. Smalltalk snapshot: true andQuit: false saves it. Your code also lives in a git repository managed by Iceberg; ask the user before committing.';
+					  '- The image is not saved automatically. Smalltalk snapshot: true andQuit: false saves it. Your code also lives in a git repository managed by Iceberg; ask the user before committing. CI rejects code that Pharo''s formatter would change, so before committing, format each method you added or changed: compile its ast formattedCode back into its protocol, provided (OCParser parseMethod: formatted) = method ast.';
 				  cr;
 				  cr.
 			  s
@@ -620,6 +624,17 @@ KudzuAgent >> toolbox [
 	^ KudzuToolbox on: self
 ]
 
+{ #category : 'prompt' }
+KudzuAgent >> toolsNote [
+	"The part of the system prompt about how new and changed tools reach the model, which depends on whether my client has tool search."
+
+	^ client supportsToolSearch
+		  ifTrue: [
+			  '- Some of your tools are deferred: you see them only after finding them with tool_search_tool_bm25. Every tool added during a conversation is deferred, so search for a tool you have just made (by its name) before calling it. If you change the name, description or parameters of a tool, the new definition is sent to you in a system message.' ]
+		  ifFalse: [
+			  '- A tool you add is in your tools list from your next step on, and a message tells you its name: call it directly, as you call your other tools. If you change the name, description or parameters of a tool, a message tells you so, and your tools list has the new definition.' ]
+]
+
 { #category : 'private' }
 KudzuAgent >> truncate: aString [
 
@@ -635,23 +650,29 @@ KudzuAgent >> truncate: aString [
 
 { #category : 'tools' }
 KudzuAgent >> updateTools [
-	"Bring the tools the model knows up to date with my toolbox, without changing anything already sent. A new tool is added to the tools list as a deferred tool: the API accepts a deferred tool that nothing refers to yet, and the model finds it with tool search. A tool whose definition changed is redefined in a system message after the last user message, or in the system message already there if no reply came after it. A tool that was removed stays listed; calling it answers that it is unknown."
+	"Bring the tools the model knows up to date with my toolbox, without changing anything already sent. A new tool is added to the tools list as a deferred tool: the API accepts a deferred tool that nothing refers to yet, and the model finds it with tool search. If my client has no tool search, the new tool is added loaded, and the model is told about it in a system message. A tool whose definition changed is redefined in a system message after the last user message, or in the system message already there if no reply came after it. A tool that was removed stays listed; calling it answers that it is unknown."
 
-	| changed message blocks |
+	| added changed message blocks |
+	added := OrderedCollection new.
 	changed := OrderedCollection new.
 	self toolbox toolSpecs do: [ :spec |
 			| name |
 			name := spec at: 'name'.
 			(shownTools at: name ifAbsent: [ nil ])
 				ifNil: [
-						tools add: (self deferred: spec).
-						self
-							emit: #status
-							text: 'New tool ' , name , ', offered through tool search.' ]
+						client supportsToolSearch
+							ifTrue: [
+									tools add: (self deferred: spec).
+									self
+										emit: #status
+										text: 'New tool ' , name , ', offered through tool search.' ]
+							ifFalse: [
+									tools add: spec.
+									added add: name.
+									self emit: #status text: 'New tool ' , name , '.' ] ]
 				ifNotNil: [ :shown | shown = spec ifFalse: [ changed add: spec ] ].
 			shownTools at: name put: spec ].
-	changed isEmpty ifTrue: [ ^ self ].
-	betas add: 'inline-tools-2026-09-15'.
+	(added isEmpty and: [ changed isEmpty ]) ifTrue: [ ^ self ].
 	(conversation last at: 'role') = 'system'
 		ifTrue: [ message := conversation last ]
 		ifFalse: [
@@ -660,6 +681,17 @@ KudzuAgent >> updateTools [
 					           at: 'content' put: #(  );
 					           yourself.
 				conversation add: message ].
+	added isEmpty ifFalse: [
+			message
+				at: 'content'
+				put: (self contentBlocksOf: message) , { (Dictionary new
+						 at: 'type' put: 'text';
+						 at: 'text'
+						 put: 'New tools in your tools list: ' , (', ' join: added)
+							 , '. Call them as you call your other tools.';
+						 yourself) } ].
+	changed isEmpty ifTrue: [ ^ self ].
+	betas add: 'inline-tools-2026-09-15'.
 	"Nothing has answered this message yet, so an earlier definition of the same tool in it can simply be replaced."
 	blocks := (self contentBlocksOf: message) reject: [ :block |
 			          (block at: 'type') = 'tool_addition' and: [
