@@ -35,12 +35,30 @@ KudzuEndToEndTest >> assertWellFormed: aRequest [
 	self assert:
 		(((body at: 'tools') collect: [ :tool | tool at: 'name' ])
 			 includesAll: #( 'eval' 'stack' 'frame' 'restart_frame' )).
+	"Server tools (tool search) have a type and no input schema."
 	(body at: 'tools') do: [ :tool |
-		self assert: ((tool at: 'input_schema') at: 'type') equals: 'object' ].
+			(tool includesKey: 'type') ifFalse: [
+				self
+					assert: ((tool at: 'input_schema') at: 'type')
+					equals: 'object' ] ].
 	messages := body at: 'messages'.
 	roles := messages collect: [ :message | message at: 'role' ].
 	self assert: roles first equals: 'user'.
 	roles overlappingPairsDo: [ :a :b | self deny: a equals: b ].
+	"A system message follows a user message, and is last or followed by the model's reply."
+	roles withIndexDo: [ :role :index |
+			role = 'system' ifTrue: [
+					self assert: (roles at: index - 1) equals: 'user'.
+					index < roles size ifTrue: [
+						self assert: (roles at: index + 1) equals: 'assistant' ] ] ].
+	(messages anySatisfy: [ :message |
+			 (message at: 'role') = 'system' and: [
+					 (message at: 'content') isString not and: [
+							 (message at: 'content') anySatisfy: [ :block |
+								 (block at: 'type') = 'tool_addition' ] ] ] ]) ifTrue: [
+			self assert:
+				((aRequest headers at: 'anthropic-beta' ifAbsent: [ '' ])
+					 includesSubstring: 'inline-tools-2026-09-15') ].
 	self assert:
 		((messages last at: 'content') last includesKey: 'cache_control').
 	breakpoints := (messages flatCollect: [ :message |
@@ -68,6 +86,19 @@ KudzuEndToEndTest >> assertWellFormed: aRequest [
 KudzuEndToEndTest >> bodyOf: aRequest [
 
 	^ STONJSON fromString: aRequest contents
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> compileGrownTool: aDescription [
+	"Grow a tool the way the agent would: a KudzuToolbox method in an extension protocol of another package."
+
+	KudzuToolbox
+		compile: 'kzTestTool: input
+
+	<kudzuTool: ''kz_test_tool'' description: ''' , aDescription
+			, ''' parameters: #(  )>
+	^ ''tested'''
+		classified: '*Kudzu-Tests'
 ]
 
 { #category : 'helpers' }
@@ -216,6 +247,8 @@ KudzuEndToEndTest >> tearDown [
 	agent reset.
 	server stop.
 	self restoreTarget.
+	(KudzuToolbox includesSelector: #kzTestTool:) ifTrue: [
+		KudzuToolbox removeSelector: #kzTestTool: ].
 	super tearDown
 ]
 
@@ -231,6 +264,38 @@ KudzuEndToEndTest >> testApiErrorEndsTurn [
 				 (text includesSubstring: 'HTTP 400') and: [
 					 text includesSubstring: 'something is wrong' ] ]).
 	self deny: agent isBusy
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testChangedToolIsRedefinedInASystemMessage [
+	"Thinking blocks are bound to the tools list, so a tool whose definition changes keeps its first definition there. The new one comes in a system message after the tool results."
+
+	self compileGrownTool: 'One.'.
+	script
+		add: [ :body |
+				self deny:
+						((self toolNamed: 'kz_test_tool' in: body) includesKey:
+								 'defer_loading').
+				self compileGrownTool: 'Two.'.
+				{ (self toolUse: 1 name: 'eval' input: { ('code' -> '3 + 4') }) } ];
+		add: [ :body |
+				| last |
+				self
+					assert: (body at: 'tools')
+					equals: ((self bodyOf: requests first) at: 'tools').
+				last := (body at: 'messages') last.
+				self assert: (last at: 'role') equals: 'system'.
+				self
+					assert:
+						((((last at: 'content') first at: 'tool') at: 'definition') at:
+								 'description')
+					equals: 'Two.'.
+				{ (self text: 'Done.') } ].
+	agent runTurn: 'Go.'.
+	self assert: script isEmpty.
+	requests do: [ :request | self assertWellFormed: request ].
+	self deny: (requests first headers includesKey: 'anthropic-beta').
+	self assert: (self statusIncludes: 'Redefined kz_test_tool')
 ]
 
 { #category : 'tests' }
@@ -380,6 +445,58 @@ KudzuEndToEndTest >> testJobHoldingTranscriptDoesNotStopTurn [
 ]
 
 { #category : 'tests' }
+KudzuEndToEndTest >> testManyGrownToolsAreDeferred [
+	"Past loadedToolLimit, grown tools start a conversation deferred. Kudzu-Core's tools never are, and tool search is there to find the deferred ones."
+
+	| body |
+	agent loadedToolLimit: 0.
+	self compileGrownTool: 'One.'.
+	script add: [ :each | { (self text: 'Hi.') } ].
+	agent runTurn: 'Hi.'.
+	body := self bodyOf: requests first.
+	self assertWellFormed: requests first.
+	self assert:
+		((self toolNamed: 'kz_test_tool' in: body) at: 'defer_loading').
+	self deny:
+		((self toolNamed: 'eval' in: body) includesKey: 'defer_loading').
+	self
+		assert:
+		((self toolNamed: 'tool_search_tool_bm25' in: body) at: 'type')
+		equals: 'tool_search_tool_bm25_20251119'
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testNewToolIsDeferred [
+	"A tool grown during a conversation is added to the end of the tools list as a deferred tool, which leaves everything sent before it as it was."
+
+	script
+		add: [ :body |
+				self compileGrownTool: 'Answer tested.'.
+				{ (self toolUse: 1 name: 'eval' input: { ('code' -> '3 + 4') }) } ];
+		add: [ :body |
+				| tools |
+				tools := body at: 'tools'.
+				self
+					assert: tools allButLast
+					equals: ((self bodyOf: requests first) at: 'tools').
+				self assert: (tools last at: 'name') equals: 'kz_test_tool'.
+				self assert: (tools last at: 'defer_loading').
+				{ (self toolUse: 2 name: 'kz_test_tool' input: {  }) } ];
+		add: [ :body |
+				self
+					assert: ((self lastToolResultsOf: body) first at: 'content')
+					equals: 'tested'.
+				self
+					assert: (body at: 'tools')
+					equals: ((self bodyOf: requests second) at: 'tools').
+				{ (self text: 'Done.') } ].
+	agent runTurn: 'Grow.'.
+	self assert: script isEmpty.
+	requests do: [ :request | self assertWellFormed: request ].
+	self assert: (self statusIncludes: 'New tool kz_test_tool')
+]
+
+{ #category : 'tests' }
 KudzuEndToEndTest >> testPausedTurnContinues [
 	"A turn that runs out of steps ends with tool results and no model reply. The next user message must join that user message rather than start a second one in a row, or the API rejects the conversation."
 
@@ -406,6 +523,28 @@ KudzuEndToEndTest >> testRefusalIsNotKept [
 	self assert: (agent conversation last at: 'role') equals: 'user'.
 	self assert: (self eventsOfKind: #assistant) isEmpty.
 	self assert: (self statusIncludes: 'refusal')
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testResetPicksUpTools [
+	"A new conversation reads the tools afresh: a tool grown during the last one is no longer deferred."
+
+	script
+		add: [ :body |
+				self compileGrownTool: 'One.'.
+				{ (self toolUse: 1 name: 'eval' input: { ('code' -> '3 + 4') }) } ];
+		add: [ :body | { (self text: 'Done.') } ];
+		add: [ :body | { (self text: 'Hi again.') } ].
+	agent runTurn: 'Go.'.
+	self assert:
+		((self toolNamed: 'kz_test_tool' in: (self bodyOf: requests second))
+			 at: 'defer_loading').
+	agent reset.
+	agent runTurn: 'Hi.'.
+	self assert: script isEmpty.
+	self deny:
+		((self toolNamed: 'kz_test_tool' in: (self bodyOf: requests third))
+			 includesKey: 'defer_loading')
 ]
 
 { #category : 'tests' }
@@ -455,6 +594,42 @@ KudzuEndToEndTest >> testSystemPromptIsStable [
 ]
 
 { #category : 'tests' }
+KudzuEndToEndTest >> testUnansweredToolChangeStaysLast [
+	"A request carrying a tool change fails, so the system message with it gets no reply. The user's next text joins the user message before it, the system message stays last, and a further change is merged into it."
+
+	self compileGrownTool: 'One.'.
+	script
+		add: [ :body |
+				self compileGrownTool: 'Two.'.
+				{ (self toolUse: 1 name: 'eval' input: { ('code' -> '3 + 4') }) } ];
+		add: [ :body |
+				self compileGrownTool: 'Three.'.
+				self error: 'Simulated failure' ];
+		add: [ :body |
+				| messages last |
+				messages := body at: 'messages'.
+				last := messages last.
+				self assert: (last at: 'role') equals: 'system'.
+				self assert: (last at: 'content') size equals: 1.
+				self
+					assert:
+						((((last at: 'content') first at: 'tool') at: 'definition') at:
+								 'description')
+					equals: 'Three.'.
+				self
+					assert:
+						(((messages at: messages size - 1) at: 'content') last at:
+								 'text')
+					equals: 'Try again.'.
+				{ (self text: 'Done.') } ].
+	agent runTurn: 'Go.'.
+	self assert: (self eventsOfKind: #error) notEmpty.
+	agent runTurn: 'Try again.'.
+	self assert: script isEmpty.
+	requests do: [ :request | self assertWellFormed: request ]
+]
+
+{ #category : 'tests' }
 KudzuEndToEndTest >> testUnexpectedErrorEndsTurn [
 	"An error that is not one of Kudzu's own ends the turn with a short stack, instead of leaving the agent's process stuck in a debugger."
 
@@ -476,6 +651,12 @@ KudzuEndToEndTest >> text: aString [
 		  at: 'type' put: 'text';
 		  at: 'text' put: aString;
 		  yourself
+]
+
+{ #category : 'helpers' }
+KudzuEndToEndTest >> toolNamed: aString in: aBody [
+
+	^ (aBody at: 'tools') detect: [ :tool | (tool at: 'name') = aString ]
 ]
 
 { #category : 'helpers' }

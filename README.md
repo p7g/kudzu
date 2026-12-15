@@ -43,6 +43,13 @@ A turn runs in its own process, so the image stays usable while the agent works.
 
 **Tools are methods.** Any method on `KudzuToolbox` with a `<kudzuTool:description:parameters:>` pragma is a tool. The agent adds tools by compiling such methods, in an extension protocol of one of its own packages, and they are offered to the model from its next step on.
 
+**One prompt and tool list per conversation.** The model's thinking blocks are bound to the system prompt and the tools list: send one back after either has changed and the API rejects the request. So the agent reads its system prompt once per conversation and only ever adds to the tools list:
+
+- A tool grown during a conversation is added at the end of the list as a deferred tool. The model doesn't see it until it finds it with tool search (`tool_search_tool_bm25`), which is in the list from the start.
+- A tool whose name, description or parameters change keeps its first definition in the list; the new one is sent in a system message appended to the conversation (beta `inline-tools-2026-09-15`). Changing only a tool's code changes nothing the API sees.
+- At the start of a conversation, `Kudzu-Core`'s tools are always loaded. The tools the agent has grown are loaded too while there are at most `Kudzu agent loadedToolLimit` of them (10), and deferred otherwise.
+- A change to `KudzuAgent>>systemPrompt` takes effect in the next conversation. `Kudzu reset` starts one.
+
 **Kernel and growth.** `Kudzu-Core` and `Kudzu-UI` are where the agent starts, not a boundary: it may change anything, them included, and is asked to tell you when it does. What it adds goes in packages of its own, named `Kudzu-*` and organized as it sees fit; it adds each one to `BaselineOfKudzu` and to the Iceberg repository, so that you can commit them and load them into a fresh image. If it breaks itself, the Pharo browser and debugger are your way back in.
 
 **Hot swapping.** Each step of a turn is a fresh message send, so changes to the agent's own methods take effect from the next step.
@@ -51,7 +58,7 @@ A turn runs in its own process, so the image stays usable while the agent works.
 
 **Listeners.** The chat window and the Transcript log follow a turn through listeners (`Kudzu agent addListener:`). Each listener is called from a process of its own, so one that blocks holds up only itself. That matters because a suspended job keeps the locks it holds: a job parked inside the Transcript's critical section would otherwise stop the agent at its next log line.
 
-**Prompt caching.** The system prompt and the end of the conversation are cache breakpoints. The cache matches requests by their prefix, so the system prompt holds nothing that changes from one request to the next (not even the time).
+**Prompt caching.** The system prompt and the end of the conversation are cache breakpoints. The cache matches requests by their prefix, which the rules above keep intact. The first deferred tool added to a conversation costs one cache miss; later ones don't. The system prompt holds nothing that changes between conversations for no reason (not even the time), so each new conversation can reuse it from the cache.
 
 ## Tests
 

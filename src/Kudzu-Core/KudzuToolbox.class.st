@@ -10,7 +10,7 @@ I hold the tools the agent can call. Every method of mine with a <kudzuTool:desc
 
 Each parameter is #( name type description #required/#optional ), where type is a JSON Schema type (string, integer, number, boolean, object, array). The method receives the tool input as a Dictionary with String keys and answers a String. Inside it, the agent is available as `agent`.
 
-Tools that the agent grows for itself go in an extension protocol of one of its own packages (such as '*Kudzu-Memory'), so that they are saved with that package.
+Tools that the agent grows for itself go in an extension protocol of one of its own packages (such as '*Kudzu-Memory'), so that they are saved with that package. Such grown tools may be deferred: the model sees them only after finding them with tool search (see KudzuAgent>>startConversation).
 "
 Class {
 	#name : 'KudzuToolbox',
@@ -91,6 +91,13 @@ KudzuToolbox >> frame: input [
 KudzuToolbox >> frameIndexFrom: input [
 
 	^ (input at: 'frame' ifAbsent: [ 1 ]) asInteger
+]
+
+{ #category : 'specs' }
+KudzuToolbox >> isGrownTool: aCompiledMethod [
+	"Answer whether a tool method was added by a package other than mine, which is how the agent grows tools."
+
+	^ aCompiledMethod package ~= self class package
 ]
 
 { #category : 'private' }
@@ -189,6 +196,12 @@ KudzuToolbox >> setAgent: aKudzuAgent [
 ]
 
 { #category : 'specs' }
+KudzuToolbox >> specFor: aCompiledMethod [
+
+	^ self specForPragma: (self toolPragmaOf: aCompiledMethod)
+]
+
+{ #category : 'specs' }
 KudzuToolbox >> specForPragma: aPragma [
 	"Answer the tool definition for the Messages API: name, description and a JSON Schema for the input."
 
@@ -263,8 +276,7 @@ KudzuToolbox >> toolPragmaOf: aCompiledMethod [
 { #category : 'specs' }
 KudzuToolbox >> toolSpecs [
 
-	^ (self toolMethods collect: [ :each |
-		   self specForPragma: (self toolPragmaOf: each) ]) asArray
+	^ (self toolMethods collect: [ :each | self specFor: each ]) asArray
 ]
 
 { #category : 'private' }
