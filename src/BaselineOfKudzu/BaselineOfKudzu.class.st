@@ -19,10 +19,11 @@ BaselineOfKudzu >> baseline: spec [
 	<baseline>
 	spec for: #common do: [
 			spec
-				package: 'Kudzu-Core';
+				package: 'Kudzu-Conversation';
+				package: 'Kudzu-Core' with: [ spec requires: #( 'Kudzu-Conversation' ) ];
 				package: 'Kudzu-UI' with: [ spec requires: #( 'Kudzu-Core' ) ];
-				package: 'Kudzu-Tests' with: [ spec requires: #( 'Kudzu-Core' ) ].
+				package: 'Kudzu-Tests' with: [ spec requires: #( 'Kudzu-Core' 'Kudzu-Conversation' ) ].
 			spec
-				group: 'Core' with: #( 'Kudzu-Core' );
-				group: 'default' with: #( 'Kudzu-Core' 'Kudzu-UI' 'Kudzu-Tests' ) ]
+				group: 'Core' with: #( 'Kudzu-Conversation' 'Kudzu-Core' );
+				group: 'default' with: #( 'Kudzu-Conversation' 'Kudzu-Core' 'Kudzu-UI' 'Kudzu-Tests' ) ]
 ]

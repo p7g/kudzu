@@ -52,7 +52,7 @@ KudzuModel >> client: aClient [
 
 { #category : 'requesting' }
 KudzuModel >> complete: messages system: systemText tools: toolSpecs betas: betaNames [
-	"Send one request to me and answer its reply as the Messages API would: a Dictionary with content blocks and a stop reason. messages, systemText and toolSpecs are in the shape of the Messages API too. betaNames are the Messages API beta features the request uses."
+	"Send one request to me and answer its reply as the Messages API would: a Dictionary with content blocks and a stop reason. messages are KudzuMessages (Dictionaries in the shape of the Messages API work too); systemText and toolSpecs are in the shape of the Messages API. betaNames are the Messages API beta features the request uses."
 
 	^ client
 		  complete: messages

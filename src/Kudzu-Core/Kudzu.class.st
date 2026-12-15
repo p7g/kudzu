@@ -32,6 +32,35 @@ Kudzu class >> ask: aString model: aModel [
 	^ agent
 ]
 
+{ #category : 'migrating' }
+Kudzu class >> dropDictionaryCompatibility [
+	"Take away the protocol 'dictionary compatibility' (at:, at:put:, at:ifAbsent:, includesKey:, keys) from KudzuMessage and the KudzuContentBlocks, which let code written for conversations of Dictionaries work. First migrates every agent, and refuses if one still holds a Dictionary as a message. Answer the selectors removed."
+
+	| removed |
+	self migrateAgents.
+	(KudzuAgent allInstances anySatisfy: [ :agent |
+		 (agent conversation isKindOf: OrderedCollection) and: [ agent conversation anySatisfy: [ :message | message isDictionary ] ] ])
+		ifTrue: [ ^ self error: 'An agent still has Dictionaries in its conversation.' ].
+	removed := OrderedCollection new.
+	{
+		KudzuMessage.
+		KudzuContentBlock } do: [ :class |
+			(class selectors select: [ :selector | (class >> selector) protocolName = 'dictionary compatibility' ]) do: [ :selector |
+					class removeSelector: selector.
+					removed add: class name , '>>' , selector ] ].
+	^ removed
+]
+
+{ #category : 'migrating' }
+Kudzu class >> migrateAgents [
+	"Convert the conversation of every agent in the image to KudzuMessages, as each agent does by itself at its next step. Answer how many messages were converted. Agents that hold something else as their conversation (an instance made by an older shape of KudzuAgent) are skipped."
+
+	^ KudzuAgent allInstances inject: 0 into: [ :count :agent |
+			  (agent conversation isKindOf: OrderedCollection)
+				  ifTrue: [ count + agent migrateConversation ]
+				  ifFalse: [ count ] ]
+]
+
 { #category : 'conversations' }
 Kudzu class >> open [
 	"Open a chat window on a new agent with the default model."

@@ -59,6 +59,21 @@ KudzuAgentTest >> testBrokenListenerKeepsListening [
 ]
 
 { #category : 'tests' }
+KudzuAgentTest >> testConversationOfDictionariesIsMigrated [
+
+	| migrated |
+	agent conversation add: (Dictionary new
+			 at: 'role' put: 'user';
+			 at: 'content' put: 'old';
+			 yourself).
+	migrated := agent migrateConversation.
+	self assert: migrated equals: 1.
+	self assert: agent conversation first isUser.
+	self assert: agent conversation first blocks first text equals: 'old'.
+	self assert: agent migrateConversation equals: 0
+]
+
+{ #category : 'tests' }
 KudzuAgentTest >> testEvalTool [
 
 	| output |
@@ -123,20 +138,12 @@ KudzuAgentTest >> testUnknownTool [
 KudzuAgentTest >> testUserTextAfterInterruptedToolUse [
 
 	| last |
-	agent conversation add: (Dictionary new
-			 at: 'role' put: 'assistant';
-			 at: 'content' put: { (Dictionary new
-					  at: 'type' put: 'tool_use';
-					  at: 'id' put: 'toolu_1';
-					  at: 'name' put: 'eval';
-					  at: 'input' put: Dictionary new;
-					  yourself) };
-			 yourself).
+	agent conversation add: (KudzuMessage assistant: { (KudzuToolUseBlock id: 'toolu_1' name: 'eval' input: Dictionary new) }).
 	agent addUserText: 'hello'.
 	last := agent conversation last.
-	self assert: (last at: 'role') equals: 'user'.
-	self assert: ((last at: 'content') first at: 'tool_use_id') equals: 'toolu_1'.
-	self assert: ((last at: 'content') last at: 'text') equals: 'hello'
+	self assert: last isUser.
+	self assert: last blocks first toolUseId equals: 'toolu_1'.
+	self assert: last blocks last text equals: 'hello'
 ]
 
 { #category : 'tests' }
@@ -145,5 +152,5 @@ KudzuAgentTest >> testUserTextMergesIntoPendingUserMessage [
 	agent addUserText: 'one'.
 	agent addUserText: 'two'.
 	self assert: agent conversation size equals: 1.
-	self assert: (agent conversation first at: 'content') size equals: 2
+	self assert: agent conversation first blocks size equals: 2
 ]

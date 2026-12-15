@@ -85,7 +85,7 @@ KudzuAnthropicClient >> withCacheBreakpoint: messages [
 	"Answer a copy of messages whose last content block is a cache breakpoint. Copy rather than modify, so that breakpoints don't pile up in the stored conversation (the API allows only four)."
 
 	| copy last content block |
-	copy := messages asArray copy.
+	copy := (KudzuContentBlock wireFormOf: messages) copy.
 	copy isEmpty ifTrue: [ ^ copy ].
 	last := copy last copy.
 	content := last at: 'content'.

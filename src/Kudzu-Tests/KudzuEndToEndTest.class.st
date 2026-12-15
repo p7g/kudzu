@@ -266,7 +266,7 @@ KudzuEndToEndTest >> testCutOffTextEndsTurn [
 	agent runTurn: 'Write.'.
 	self assert: requests size equals: 1.
 	self assert: (self statusIncludes: 'cut off').
-	self assert: (agent conversation last at: 'role') equals: 'assistant'
+	self assert: agent conversation last isAssistant
 ]
 
 { #category : 'tests' }
@@ -452,7 +452,7 @@ KudzuEndToEndTest >> testRefusalIsNotKept [
 	script add: [ :body | self reply: { (self text: 'Partial') } stopReason: 'refusal' ].
 	agent runTurn: 'Hello'.
 	self assert: agent conversation size equals: 1.
-	self assert: (agent conversation last at: 'role') equals: 'user'.
+	self assert: agent conversation last isUser.
 	self assert: (self eventsOfKind: #assistant) isEmpty.
 	self assert: (self statusIncludes: 'refusal')
 ]
@@ -555,7 +555,7 @@ KudzuEndToEndTest >> testUnexpectedErrorEndsTurn [
 				 yourself) } ].
 	agent runTurn: 'Hello'.
 	self assert: ((self eventsOfKind: #error) anySatisfy: [ :text |
-			 (text includesSubstring: 'KudzuAgent>>step') and: [ (text includes: Character cr) not ] ]).
+			 (text includesSubstring: 'KeyNotFound') and: [ (text includes: Character cr) not ] ]).
 	self deny: agent isBusy
 ]
 

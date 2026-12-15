@@ -10,6 +10,8 @@ The system prompt and the tools list are fixed for a conversation: the model's t
 My model (a KudzuModel, which is mine alone) talks to the API through its client. I speak the Messages API to the model; a client for another API translates. Make an agent with KudzuAgent model: aModel, or KudzuAgent new for the default model. If the API has no tool search, nothing is deferred: a new tool is added loaded, and the model is told about it in a system message.
 
 Listeners receive what happens during a turn as (kind, text) pairs, where kind is #user, #assistant, #tool, #result, #error or #status. Each is called from a process of its own, so a listener that blocks (on a lock that a suspended job holds, say) doesn't stop me.
+
+The conversation is an OrderedCollection of KudzuMessages (conversation; migrateConversation converts any Dictionaries in it, and Kudzu class>>migrateAgents does so for every agent). The clients turn it into the wire form when they send it.
 "
 Class {
 	#name : 'KudzuAgent',
@@ -55,27 +57,19 @@ KudzuAgent >> addListener: aBlock [
 KudzuAgent >> addUserText: aString [
 	"Add the user's text to the conversation. If the previous turn was interrupted after the model asked for tools, answer those tool calls first, since the API requires it."
 
-	| content last trailing |
+	| trailing results last |
+	self migrateConversation.
 	"A system message sent with a request that got no reply must stay last, or be followed by a reply. Nothing was bound to it, so take it off, add the user's text, and put it back."
 	trailing := OrderedCollection new.
-	[ conversation notEmpty and: [ (conversation last at: 'role') = 'system' ] ] whileTrue: [
-		trailing addFirst: conversation removeLast ].
-	content := OrderedCollection new.
-	self pendingToolUses do: [ :use |
-		content add: (self toolResultFor: use content: 'Interrupted before this tool call ran.' isError: true) ].
-	content add: (Dictionary new
-			 at: 'type' put: 'text';
-			 at: 'text' put: aString;
-			 yourself).
-	(conversation notEmpty and: [ (conversation last at: 'role') = 'user' ])
-		ifTrue: [
-				last := conversation last.
-				last at: 'content' put: (self contentBlocksOf: last) , content asArray ]
-		ifFalse: [
-				conversation add: (Dictionary new
-						 at: 'role' put: 'user';
-						 at: 'content' put: content asArray;
-						 yourself) ].
+	[ conversation notEmpty and: [ conversation last isSystem ] ] whileTrue: [ trailing addFirst: conversation removeLast ].
+	results := self pendingToolUses collect: [ :use |
+		           self toolResultFor: use content: 'Interrupted before this tool call ran.' isError: true ].
+	last := (conversation notEmpty and: [ conversation last isUser ])
+		        ifTrue: [ conversation last ]
+		        ifFalse: [ conversation add: (KudzuMessage user: #(  )) ].
+	last
+		addBlocks: results;
+		addBlock: (KudzuTextBlock text: aString).
 	conversation addAll: trailing
 ]
 
@@ -91,20 +85,6 @@ KudzuAgent >> ask: aString [
 	loopProcess resume
 ]
 
-{ #category : 'private' }
-KudzuAgent >> contentBlocksOf: aMessage [
-
-	| content |
-	content := aMessage at: 'content'.
-	^ content isString
-		  ifTrue: [
-				  { (Dictionary new
-					   at: 'type' put: 'text';
-					   at: 'text' put: content;
-					   yourself) } ]
-		  ifFalse: [ content asArray ]
-]
-
 { #category : 'accessing' }
 KudzuAgent >> conversation [
 
@@ -115,7 +95,7 @@ KudzuAgent >> conversation [
 KudzuAgent >> cutOffToolResultFor: aToolUse [
 	"The reply ended in this tool call when it reached max_tokens, so its input may be incomplete. Don't run it; tell the model, so that it can send it again."
 
-	self emit: #tool text: (aToolUse at: 'name') , ' (not run: cut off)'.
+	self emit: #tool text: (KudzuContentBlock from: aToolUse) name , ' (not run: cut off)'.
 	^ self
 		  toolResultFor: aToolUse
 		  content:
@@ -269,6 +249,19 @@ KudzuAgent >> maxStepsPerTurn: anInteger [
 	maxStepsPerTurn := anInteger
 ]
 
+{ #category : 'conversation' }
+KudzuAgent >> migrateConversation [
+	"Make every message of my conversation a KudzuMessage: those made before there were such, and those that a test or a tool adds as Dictionaries. Answer how many were converted. A conversation that is migrated is left alone."
+
+	| count |
+	count := 0.
+	conversation doWithIndex: [ :each :index |
+			each isDictionary ifTrue: [
+					conversation at: index put: (KudzuMessage fromDictionary: each).
+					count := count + 1 ] ].
+	^ count
+]
+
 { #category : 'accessing' }
 KudzuAgent >> model [
 	"The model I talk to. It is mine alone: changing its settings affects no other agent."
@@ -284,10 +277,12 @@ KudzuAgent >> model: aModel [
 
 { #category : 'private' }
 KudzuAgent >> pendingToolUses [
+	"The tool calls of the last message that nothing has answered, if it is from the model."
 
+	self migrateConversation.
 	conversation isEmpty ifTrue: [ ^ #(  ) ].
-	(conversation last at: 'role') = 'assistant' ifFalse: [ ^ #(  ) ].
-	^ (self contentBlocksOf: conversation last) select: [ :block | (block at: 'type') = 'tool_use' ]
+	conversation last isAssistant ifFalse: [ ^ #(  ) ].
+	^ conversation last toolUses asArray
 ]
 
 { #category : 'jobs' }
@@ -382,10 +377,10 @@ KudzuAgent >> runJob: aBlock source: aString timeout: seconds [
 KudzuAgent >> runToolUse: aToolUse [
 	"Run one tool call and answer its tool_result block."
 
-	| name input output isError |
-	name := aToolUse at: 'name'.
-	input := aToolUse at: 'input' ifAbsent: [ Dictionary new ].
-	input isDictionary ifFalse: [ input := Dictionary new ].
+	| use name input output isError |
+	use := KudzuContentBlock from: aToolUse.
+	name := use name.
+	input := use inputOrEmpty.
 	self emit: #tool text: name , ' ' , (self describeInput: input).
 	isError := false.
 	output := [ (self toolbox run: name with: input) asString ]
@@ -396,7 +391,7 @@ KudzuAgent >> runToolUse: aToolUse [
 	output isEmpty ifTrue: [ output := '(no output)' ].
 	output := (self truncate: output) withUnixLineEndings.
 	self emit: #result text: output.
-	^ self toolResultFor: aToolUse content: output isError: isError
+	^ self toolResultFor: use content: output isError: isError
 ]
 
 { #category : 'loop' }
@@ -444,9 +439,10 @@ KudzuAgent >> startConversation [
 KudzuAgent >> step [
 	"Make one request to the model and run the tools it asks for. Answer whether the turn should go on."
 
-	| response stopReason content toolUses cutOff |
+	| response stopReason content reply toolUses cutOff |
 	tools ifNil: [ self startConversation ].
-	(#( 'user' 'system' ) includes: (conversation last at: 'role')) ifTrue: [ self updateTools ].
+	self migrateConversation.
+	conversation last isAssistant ifFalse: [ self updateTools ].
 	response := self request.
 	stopReason := response at: 'stop_reason' ifAbsent: [ nil ].
 	stopReason = 'refusal' ifTrue: [ "The API may stop a reply part-way for safety reasons. Don't keep the partial reply: sending it back would only be refused again."
@@ -454,12 +450,9 @@ KudzuAgent >> step [
 			^ false ].
 	content := response at: 'content' ifAbsent: [ #(  ) ].
 	content isEmpty ifTrue: [ ^ false ].
-	conversation add: (Dictionary new
-			 at: 'role' put: 'assistant';
-			 at: 'content' put: content asArray;
-			 yourself).
-	content do: [ :block | (block at: 'type') = 'text' ifTrue: [ self emit: #assistant text: (block at: 'text') ] ].
-	toolUses := content select: [ :block | (block at: 'type') = 'tool_use' ].
+	reply := conversation add: (KudzuMessage assistant: content).
+	reply blocks do: [ :block | block isText ifTrue: [ self emit: #assistant text: block text ] ].
+	toolUses := reply toolUses.
 	cutOff := stopReason = 'max_tokens'.
 	cutOff ifTrue: [
 			self emit: #status text: 'The reply reached the limit of ' , model maxTokens printString
@@ -467,13 +460,10 @@ KudzuAgent >> step [
 	stopReason = 'pause_turn' ifTrue: [ "A server tool (tool search) paused the reply; sending the conversation back lets it go on."
 		^ true ].
 	toolUses isEmpty ifTrue: [ ^ false ].
-	conversation add: (Dictionary new
-			 at: 'role' put: 'user';
-			 at: 'content' put: (toolUses collect: [ :use |
-							  (cutOff and: [ use == content last ])
-								  ifTrue: [ self cutOffToolResultFor: use ]
-								  ifFalse: [ self runToolUse: use ] ]) asArray;
-			 yourself).
+	conversation add: (KudzuMessage user: (toolUses collect: [ :use |
+					  (cutOff and: [ use == reply blocks last ])
+						  ifTrue: [ self cutOffToolResultFor: use ]
+						  ifFalse: [ self runToolUse: use ] ])).
 	^ true
 ]
 
@@ -565,13 +555,9 @@ KudzuAgent >> terminateJob: aJob [
 
 { #category : 'tools' }
 KudzuAgent >> toolResultFor: aToolUse content: aString isError: aBoolean [
+	"Answer the tool_result block for aToolUse."
 
-	^ Dictionary new
-		  at: 'type' put: 'tool_result';
-		  at: 'tool_use_id' put: (aToolUse at: 'id');
-		  at: 'content' put: aString;
-		  at: 'is_error' put: aBoolean;
-		  yourself
+	^ KudzuToolResultBlock toolUseId: (KudzuContentBlock from: aToolUse) id content: aString isError: aBoolean
 ]
 
 { #category : 'tools' }
@@ -642,36 +628,21 @@ KudzuAgent >> updateTools [
 				ifNotNil: [ :shown | shown = spec ifFalse: [ changed add: spec ] ].
 			shownTools at: name put: spec ].
 	(added isEmpty and: [ changed isEmpty ]) ifTrue: [ ^ self ].
-	(conversation last at: 'role') = 'system'
+	self migrateConversation.
+	conversation last isSystem
 		ifTrue: [ message := conversation last ]
-		ifFalse: [
-				message := Dictionary new
-					           at: 'role' put: 'system';
-					           at: 'content' put: #(  );
-					           yourself.
-				conversation add: message ].
+		ifFalse: [ message := conversation add: (KudzuMessage system: #(  )) ].
 	added isEmpty ifFalse: [
-			message at: 'content' put: (self contentBlocksOf: message) , { (Dictionary new
-					 at: 'type' put: 'text';
-					 at: 'text' put: 'New tools in your tools list: ' , (', ' join: added) , '. Call them as you call your other tools.';
-					 yourself) } ].
+			message addBlock:
+				(KudzuTextBlock text: 'New tools in your tools list: ' , (', ' join: added) , '. Call them as you call your other tools.') ].
 	changed isEmpty ifTrue: [ ^ self ].
 	betas add: 'inline-tools-2026-09-15'.
 	"Nothing has answered this message yet, so an earlier definition of the same tool in it can simply be replaced."
-	blocks := (self contentBlocksOf: message) reject: [ :block |
-			          (block at: 'type') = 'tool_addition' and: [
-					          changed anySatisfy: [ :spec |
-							          ((block at: 'tool') at: 'definition' ifAbsent: [ nil ])
-								          ifNil: [ false ]
-								          ifNotNil: [ :definition | (definition at: 'name') = (spec at: 'name') ] ] ] ].
-	message at: 'content' put: blocks , (changed collect: [ :spec |
-				 Dictionary new
-					 at: 'type' put: 'tool_addition';
-					 at: 'tool' put: (Dictionary new
-							  at: 'type' put: 'tool_definition';
-							  at: 'definition' put: spec;
-							  yourself);
-					 yourself ]) asArray.
+	blocks := message blocks reject: [ :block |
+			          block isToolAddition and: [
+				          changed anySatisfy: [ :spec | block definition notNil and: [ (block definition at: 'name') = (spec at: 'name') ] ] ] ].
+	message blocks: blocks.
+	message addBlocks: (changed collect: [ :spec | KudzuToolAdditionBlock definition: spec ]).
 	self emit: #status text: 'Redefined ' , (', ' join: (changed collect: [ :spec | spec at: 'name' ])) , '.'
 ]
 

@@ -69,14 +69,15 @@ KudzuResponsesClient >> blocksFromOutput: outputItems [
 
 { #category : 'requesting' }
 KudzuResponsesClient >> complete: messages system: systemText tools: toolSpecs betas: betaNames for: aModel [
-	"Send one request to the Responses API and answer its reply translated to the Messages API. betaNames are ignored: the one the agent uses, inline tools, is done here by redefining tools in the tools list."
+	"Send one request to the Responses API and answer its reply translated to the Messages API. messages may be KudzuMessages or Dictionaries; this client works on their wire form. betaNames are ignored: the one the agent uses, inline tools, is done here by redefining tools in the tools list."
 
-	| body tools |
-	tools := self functionToolsFrom: toolSpecs redefinedIn: messages.
+	| body tools wire |
+	wire := KudzuContentBlock wireFormOf: messages.
+	tools := self functionToolsFrom: toolSpecs redefinedIn: wire.
 	body := Dictionary new
 		        at: 'model' put: aModel name;
 		        at: 'instructions' put: systemText;
-		        at: 'input' put: (self inputFrom: messages);
+		        at: 'input' put: (self inputFrom: wire);
 		        at: 'max_output_tokens' put: aModel maxTokens;
 		        at: 'store' put: false;
 		        at: 'include' put: #( 'reasoning.encrypted_content' );
