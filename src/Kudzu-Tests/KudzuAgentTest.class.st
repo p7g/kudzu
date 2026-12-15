@@ -26,6 +26,39 @@ KudzuAgentTest >> tearDown [
 ]
 
 { #category : 'tests' }
+KudzuAgentTest >> testBlockedListenerHoldsUpOnlyItself [
+
+	| gate received blocked recorder |
+	gate := Semaphore new.
+	received := OrderedCollection new.
+	blocked := agent addListener: [ :kind :text | gate wait ].
+	recorder := agent addListener: [ :kind :text | received add: text ].
+	agent
+		emit: #status text: 'one';
+		emit: #status text: 'two'.
+	self assert: (agent waitForListener: recorder seconds: 5).
+	self assert: received asArray equals: #( 'one' 'two' ).
+	self deny: (agent waitForListener: blocked seconds: 0.1).
+	2 timesRepeat: [ gate signal ].
+	self assert: (agent waitForListener: blocked seconds: 5)
+]
+
+{ #category : 'tests' }
+KudzuAgentTest >> testBrokenListenerKeepsListening [
+
+	| received block |
+	received := OrderedCollection new.
+	block := agent addListener: [ :kind :text |
+			         text = 'bad' ifTrue: [ 1 / 0 ].
+			         received add: text ].
+	agent
+		emit: #status text: 'bad';
+		emit: #status text: 'good'.
+	self assert: (agent waitForListener: block seconds: 5).
+	self assert: received asArray equals: #( 'good' )
+]
+
+{ #category : 'tests' }
 KudzuAgentTest >> testEvalTool [
 
 	| output |
@@ -46,6 +79,31 @@ KudzuAgentTest >> testEvalToolThenStack [
 			           at: 'job' put: 1;
 			           yourself).
 	self assert: (output includesSubstring: 'DoIt')
+]
+
+{ #category : 'tests' }
+KudzuAgentTest >> testListenerGetsEventsInOrder [
+
+	| received block |
+	received := OrderedCollection new.
+	block := agent addListener: [ :kind :text | received add: text ].
+	1 to: 200 do: [ :i | agent emit: #status text: i printString ].
+	self assert: (agent waitForListener: block seconds: 5).
+	self
+		assert: received asArray
+		equals: ((1 to: 200) collect: [ :i | i printString ]) asArray
+]
+
+{ #category : 'tests' }
+KudzuAgentTest >> testRemovedListenerHearsNothing [
+
+	| received block |
+	received := OrderedCollection new.
+	block := agent addListener: [ :kind :text | received add: text ].
+	agent removeListener: block.
+	agent emit: #status text: 'gone'.
+	(Delay forMilliseconds: 50) wait.
+	self assert: received isEmpty
 ]
 
 { #category : 'tests' }

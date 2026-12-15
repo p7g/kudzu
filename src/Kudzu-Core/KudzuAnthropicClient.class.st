@@ -6,7 +6,9 @@ The API key comes from the ANTHROPIC_API_KEY environment variable unless one is 
 	Kudzu agent client apiKey: 'sk-ant-...'.
 	Kudzu agent client model: 'claude-sonnet-5-5'.
 
-I mark the system prompt and the end of the conversation as cache breakpoints, so each step of a turn only pays full price for what is new.
+I mark the system prompt and the end of the conversation as cache breakpoints, so each step of a turn only pays full price for what is new. That only works while the tools and the system prompt stay the same from one request to the next: the cache matches requests by their prefix. The agent keeps them the same for a whole conversation anyway, because the model's thinking blocks are bound to them.
+
+An error answer from the API is signaled as a KudzuApiError; the agent decides whether to retry it.
 "
 Class {
 	#name : 'KudzuAnthropicClient',
@@ -44,7 +46,17 @@ KudzuAnthropicClient >> baseUrl: aString [
 
 { #category : 'requesting' }
 KudzuAnthropicClient >> complete: messages system: systemText tools: toolSpecs [
-	"Send one request to the Messages API and answer the decoded response."
+
+	^ self
+		  complete: messages
+		  system: systemText
+		  tools: toolSpecs
+		  betas: #(  )
+]
+
+{ #category : 'requesting' }
+KudzuAnthropicClient >> complete: messages system: systemText tools: toolSpecs betas: betaNames [
+	"Send one request to the Messages API and answer the decoded response. betaNames are the beta features the request uses, sent in the anthropic-beta header."
 
 	| body |
 	body := Dictionary new
@@ -58,7 +70,7 @@ KudzuAnthropicClient >> complete: messages system: systemText tools: toolSpecs [
 		        at: 'messages' put: (self withCacheBreakpoint: messages);
 		        yourself.
 	toolSpecs isEmpty ifFalse: [ body at: 'tools' put: toolSpecs asArray ].
-	^ self post: body
+	^ self post: body betas: betaNames
 ]
 
 { #category : 'private' }
@@ -87,6 +99,12 @@ KudzuAnthropicClient >> initialize [
 ]
 
 { #category : 'accessing' }
+KudzuAnthropicClient >> maxTokens [
+
+	^ maxTokens
+]
+
+{ #category : 'accessing' }
 KudzuAnthropicClient >> maxTokens: anInteger [
 
 	maxTokens := anInteger
@@ -105,7 +123,7 @@ KudzuAnthropicClient >> model: aString [
 ]
 
 { #category : 'private' }
-KudzuAnthropicClient >> post: body [
+KudzuAnthropicClient >> post: body betas: betaNames [
 
 	| http response contents json |
 	http := ZnClient new.
@@ -115,6 +133,10 @@ KudzuAnthropicClient >> post: body [
 			headerAt: 'x-api-key' put: self apiKey;
 			headerAt: 'anthropic-version' put: '2023-06-01';
 			timeout: 600;
+			yourself.
+		betaNames isEmpty ifFalse: [
+			http headerAt: 'anthropic-beta' put: (',' join: betaNames) ].
+		http
 			entity: (ZnEntity
 					 with: (STONJSON toString: body)
 					 type: ZnMimeType applicationJson);
@@ -124,15 +146,35 @@ KudzuAnthropicClient >> post: body [
 	contents isString ifFalse: [ contents := contents utf8Decoded ].
 	json := [ STONJSON fromString: contents ]
 		        on: Error
-		        do: [ :ex |
-				        KudzuError signal:
-					        'Unreadable response (HTTP ' , response code printString
-					        , '): ' , (contents first: (contents size min: 500)) ].
+		        do: [ :ex | nil ].
 	response isSuccess ifFalse: [
+			^ KudzuApiError new
+				  statusCode: response code;
+				  retryAfter: (self retryAfterIn: response);
+				  signal:
+					  'Anthropic API error (HTTP ' , response code printString
+					  , '): ' , (json
+							   ifNil: [ contents first: (contents size min: 500) ]
+							   ifNotNil: [ self errorMessageIn: json ]) ].
+	json ifNil: [
 			KudzuError signal:
-				'Anthropic API error (HTTP ' , response code printString , '): '
-				, (self errorMessageIn: json) ].
+				'Unreadable response (HTTP ' , response code printString , '): '
+				, (contents first: (contents size min: 500)) ].
 	^ json
+]
+
+{ #category : 'private' }
+KudzuAnthropicClient >> retryAfterIn: aResponse [
+	"Answer the seconds of the response's Retry-After header, or nil if it has none that is a number."
+
+	| value |
+	value := aResponse headers at: 'Retry-After' ifAbsent: [ ^ nil ].
+	value := [ value trimBoth asNumber ]
+		         on: Error
+		         do: [ :ex | nil ].
+	^ (value isNumber and: [ value >= 0 ])
+		  ifTrue: [ value ]
+		  ifFalse: [ nil ]
 ]
 
 { #category : 'private' }

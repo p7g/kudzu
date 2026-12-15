@@ -93,7 +93,7 @@ KudzuChatPresenter >> setAgent: aKudzuAgent [
 
 { #category : 'private' }
 KudzuChatPresenter >> show: aKind text: aString [
-	"Listeners are called from the agent's process, so hand the update to the UI process."
+	"Listeners are called from a process of their own, so hand the update to the UI process."
 
 	| line |
 	line := self format: aKind text: aString.
