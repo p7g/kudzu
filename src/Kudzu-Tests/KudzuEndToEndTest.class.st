@@ -29,7 +29,7 @@ KudzuEndToEndTest >> assertWellFormed: aRequest [
 		assert: (aRequest headers at: 'anthropic-version')
 		equals: '2023-06-01'.
 	body := self bodyOf: aRequest.
-	self assert: (body at: 'model') equals: agent client model.
+	self assert: (body at: 'model') equals: agent model name.
 	self assert: (body at: 'max_tokens') isInteger.
 	self deny: ((self systemTextOf: body) includes: Character cr).
 	self assert:
@@ -214,10 +214,12 @@ KudzuEndToEndTest >> setUp [
 	server := ZnServer on: 0.
 	server onRequestRespond: [ :request | self respondTo: request ].
 	server start.
-	agent := KudzuAgent new.
-	agent client
-		baseUrl: 'http://127.0.0.1:' , server port printString;
-		apiKey: 'sk-test'.
+	agent := KudzuAgent model: (KudzuClaudeModel
+			          named: 'test-model'
+			          client: (KudzuAnthropicClient new
+					           baseUrl: 'http://127.0.0.1:' , server port printString;
+					           apiKey: 'sk-test';
+					           yourself)).
 	agent retryDelays: #( 0.01 0.01 ).
 	listener := agent addListener: [ :kind :text |
 		            events add: kind -> text ]
@@ -463,6 +465,19 @@ KudzuEndToEndTest >> testManyGrownToolsAreDeferred [
 		assert:
 		((self toolNamed: 'tool_search_tool_bm25' in: body) at: 'type')
 		equals: 'tool_search_tool_bm25_20251119'
+]
+
+{ #category : 'tests' }
+KudzuEndToEndTest >> testModelSettingsGoInTheRequest [
+	"The model's name and token limit are sent with each request."
+
+	| body |
+	agent model maxTokens: 123.
+	script add: [ :b | { (self text: 'Hi.') } ].
+	agent runTurn: 'Hi.'.
+	body := self bodyOf: requests first.
+	self assert: (body at: 'model') equals: 'test-model'.
+	self assert: (body at: 'max_tokens') equals: 123
 ]
 
 { #category : 'tests' }

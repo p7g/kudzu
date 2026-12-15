@@ -1,10 +1,7 @@
 "
 I talk to the Anthropic Messages API.
 
-The API key comes from the ANTHROPIC_API_KEY environment variable unless one is set explicitly:
-
-	Kudzu agent client apiKey: 'sk-ant-...'.
-	Kudzu agent client model: 'claude-sonnet-5-5'.
+The API key comes from the ANTHROPIC_API_KEY environment variable unless one is set explicitly on the client that the Claude models share (KudzuAnthropicClient default apiKey: 'sk-ant-...'). The model, such as KudzuClaudeModel sonnet, is not mine: it belongs to the agent (see KudzuModel).
 
 I mark the system prompt and the end of the conversation as cache breakpoints, so each step of a turn only pays full price for what is new. That only works while the tools and the system prompt stay the same from one request to the next: the cache matches requests by their prefix. The agent keeps them the same for a whole conversation anyway, because the model's thinking blocks are bound to them.
 
@@ -17,6 +14,13 @@ Class {
 	#package : 'Kudzu-Core'
 }
 
+{ #category : 'shared clients' }
+KudzuAnthropicClient class >> default [
+	"The client that the Claude models share."
+
+	^ self sharedAt: #anthropic ifAbsentPut: [ self new ]
+]
+
 { #category : 'accessing' }
 KudzuAnthropicClient >> apiName [
 
@@ -24,13 +28,13 @@ KudzuAnthropicClient >> apiName [
 ]
 
 { #category : 'requesting' }
-KudzuAnthropicClient >> complete: messages system: systemText tools: toolSpecs betas: betaNames [
+KudzuAnthropicClient >> complete: messages system: systemText tools: toolSpecs betas: betaNames for: aModel [
 	"Send one request to the Messages API and answer the decoded response. betaNames are the beta features the request uses, sent in the anthropic-beta header."
 
 	| body |
 	body := Dictionary new
-		        at: 'model' put: model;
-		        at: 'max_tokens' put: maxTokens;
+		        at: 'model' put: aModel name;
+		        at: 'max_tokens' put: aModel maxTokens;
 		        at: 'system' put: { (Dictionary new
 				         at: 'type' put: 'text';
 				         at: 'text' put: systemText;
@@ -55,8 +59,6 @@ KudzuAnthropicClient >> initialize [
 
 	super initialize.
 	apiKeyVariable := 'ANTHROPIC_API_KEY'.
-	model := 'claude-opus-5-5'.
-	maxTokens := 16000.
 	baseUrl := 'https://api.anthropic.com'
 ]
 

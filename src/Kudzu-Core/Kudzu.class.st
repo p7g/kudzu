@@ -1,54 +1,48 @@
 "
-I am the front door to Kudzu.
+I am the front door to Kudzu. There is no global agent: each conversation is a KudzuAgent of its own, on a model of its own.
 
-	Kudzu open.            ""chat window""
-	Kudzu ask: 'Hello'.    ""ask from a Playground; output goes to the Transcript""
-	Kudzu stop.            ""interrupt the current turn""
-	Kudzu reset.           ""forget the conversation and terminate all jobs""
-	Kudzu agent.           ""the agent itself""
+	Kudzu open.                              ""chat window on a new agent, with the default model""
+	Kudzu openWith: KudzuClaudeModel haiku.  ""the same, with another model""
+	Kudzu ask: 'Hello'.                      ""a new agent, asked from a Playground; its output goes to the Transcript. Answers the agent.""
+	Kudzu ask: 'Hello' model: aModel.
+
+An agent is stopped and reset with its own stop and reset, or with the Stop button of its window. The default model is KudzuModel default, and a client is configured once for all the models that use it (KudzuAnthropicClient default apiKey: '...').
 "
 Class {
 	#name : 'Kudzu',
 	#superclass : 'Object',
-	#classVars : [
-		'Agent'
-	],
 	#category : 'Kudzu-Core',
 	#package : 'Kudzu-Core'
 }
 
-{ #category : 'accessing' }
-Kudzu class >> agent [
-
-	^ Agent ifNil: [ Agent := KudzuAgent new ]
-]
-
-{ #category : 'accessing' }
-Kudzu class >> agent: aKudzuAgent [
-
-	Agent := aKudzuAgent
-]
-
-{ #category : 'interacting' }
+{ #category : 'conversations' }
 Kudzu class >> ask: aString [
+	"Start a conversation with a new agent on the default model and answer the agent. Its output goes to the Transcript."
 
-	self agent ask: aString
+	^ self ask: aString model: KudzuModel default
 ]
 
-{ #category : 'interacting' }
+{ #category : 'conversations' }
+Kudzu class >> ask: aString model: aModel [
+	"Start a conversation with a new agent on aModel and answer the agent. Its output goes to the Transcript."
+
+	| agent |
+	agent := KudzuAgent model: aModel.
+	agent ask: aString.
+	^ agent
+]
+
+{ #category : 'conversations' }
 Kudzu class >> open [
+	"Open a chat window on a new agent with the default model."
 
-	^ (Smalltalk at: #KudzuChatPresenter) openOn: self agent
+	^ self openWith: KudzuModel default
 ]
 
-{ #category : 'interacting' }
-Kudzu class >> reset [
+{ #category : 'conversations' }
+Kudzu class >> openWith: aModel [
+	"Open a chat window on a new agent with aModel."
 
-	self agent reset
-]
-
-{ #category : 'interacting' }
-Kudzu class >> stop [
-
-	self agent stop
+	^ (Smalltalk at: #KudzuChatPresenter) openOn:
+		  (KudzuAgent model: aModel)
 ]

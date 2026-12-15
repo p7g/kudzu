@@ -1,18 +1,5 @@
 "
-I talk to an API that follows Open Responses, the open specification of OpenAI's Responses API: POST /responses with input items, answered with output items. OpenAI, DeepSeek and others serve it.
-
-	Kudzu agent client: KudzuResponsesClient deepseek.
-	Kudzu reset.
-
-or, for any other provider:
-
-	Kudzu agent client: (KudzuResponsesClient new
-		baseUrl: 'https://api.openai.com/v1';
-		apiKeyVariable: 'OPENAI_API_KEY';
-		model: '...';
-		yourself).
-
-Reset after changing the client: the system prompt and tools of a conversation depend on it, and a conversation from one API can't be sent to another.
+I talk to an API that follows Open Responses, the open specification of OpenAI's Responses API: POST /responses with input items, answered with output items. OpenAI, DeepSeek and others serve it. KudzuResponsesClient openAI and deepseek are the shared clients of those two, configured once (an API key, or the environment variable named by apiKeyVariable); a model on one is made with KudzuOpenResponsesModel deepseekPro or named:client:. For any other provider make a KudzuResponsesClient with its baseUrl and apiKeyVariable, and a KudzuOpenResponsesModel on it. The name, token limit and reasoning effort belong to the model, not to me.
 
 The agent speaks the Messages API, so I translate both ways. Requests: the system prompt becomes the instructions; text, tool_use and tool_result blocks become message, function_call and function_call_output items; tools become function tools. Replies: output items become content blocks, and the response's status becomes a stop reason. Output items with no Messages API counterpart, such as reasoning, are kept in the conversation as blocks of their own (type responses_item) and sent back as they came. Reasoning comes back with its encrypted content, so that nothing has to be stored on the provider's side.
 
@@ -23,22 +10,31 @@ Providers cache prompts by prefix on their own; I don't mark breakpoints.
 Class {
 	#name : 'KudzuResponsesClient',
 	#superclass : 'KudzuClient',
-	#instVars : [
-		'reasoningEffort'
-	],
 	#category : 'Kudzu-Core',
 	#package : 'Kudzu-Core'
 }
 
-{ #category : 'instance creation' }
+{ #category : 'shared clients' }
 KudzuResponsesClient class >> deepseek [
-	"A client for DeepSeek, with the API key in the DEEPSEEK_API_KEY environment variable."
+	"The shared client for DeepSeek, with the API key in the DEEPSEEK_API_KEY environment variable."
+
+	^ self sharedAt: #deepseek ifAbsentPut: [ self newDeepseek ]
+]
+
+{ #category : 'instance creation' }
+KudzuResponsesClient class >> newDeepseek [
 
 	^ self new
 		  baseUrl: 'https://api.deepseek.com/v1';
 		  apiKeyVariable: 'DEEPSEEK_API_KEY';
-		  model: 'deepseek-v4-pro';
 		  yourself
+]
+
+{ #category : 'shared clients' }
+KudzuResponsesClient class >> openAI [
+	"The shared client for OpenAI, with the API key in the OPENAI_API_KEY environment variable."
+
+	^ self sharedAt: #openAI ifAbsentPut: [ self new ]
 ]
 
 { #category : 'accessing' }
@@ -73,28 +69,30 @@ KudzuResponsesClient >> blocksFromOutput: outputItems [
 ]
 
 { #category : 'requesting' }
-KudzuResponsesClient >> complete: messages system: systemText tools: toolSpecs betas: betaNames [
+KudzuResponsesClient >> complete: messages system: systemText tools: toolSpecs betas: betaNames for: aModel [
 	"Send one request to the Responses API and answer its reply translated to the Messages API. betaNames are ignored: the one the agent uses, inline tools, is done here by redefining tools in the tools list."
 
 	| body tools |
 	tools := self functionToolsFrom: toolSpecs redefinedIn: messages.
 	body := Dictionary new
-		        at: 'model' put: model;
+		        at: 'model' put: aModel name;
 		        at: 'instructions' put: systemText;
 		        at: 'input' put: (self inputFrom: messages);
-		        at: 'max_output_tokens' put: maxTokens;
+		        at: 'max_output_tokens' put: aModel maxTokens;
 		        at: 'store' put: false;
 		        at: 'include' put: #( 'reasoning.encrypted_content' );
 		        yourself.
 	tools isEmpty ifFalse: [ body at: 'tools' put: tools ].
-	reasoningEffort ifNotNil: [
+	aModel reasoningEffort ifNotNil: [ :effort |
 			body at: 'reasoning' put: (Dictionary new
-					 at: 'effort' put: reasoningEffort;
+					 at: 'effort' put: effort;
 					 yourself) ].
-	^ self replyFrom:
-		  (self post: body to: '/responses' headers: (Dictionary new
-				    at: 'Authorization' put: 'Bearer ' , self apiKey;
-				    yourself))
+	^ self
+		  replyFrom:
+			  (self post: body to: '/responses' headers: (Dictionary new
+					    at: 'Authorization' put: 'Bearer ' , self apiKey;
+					    yourself))
+		  for: aModel
 ]
 
 { #category : 'translating' }
@@ -186,7 +184,6 @@ KudzuResponsesClient >> initialize [
 
 	super initialize.
 	apiKeyVariable := 'OPENAI_API_KEY'.
-	maxTokens := 16000.
 	baseUrl := 'https://api.openai.com/v1'
 ]
 
@@ -261,19 +258,6 @@ KudzuResponsesClient >> noteForSystemMessage: aMessage [
 	^ self messageItem: 'developer' texts: texts
 ]
 
-{ #category : 'accessing' }
-KudzuResponsesClient >> reasoningEffort [
-	"How hard a reasoning model thinks: low, medium or high, or nil to leave it to the provider."
-
-	^ reasoningEffort
-]
-
-{ #category : 'accessing' }
-KudzuResponsesClient >> reasoningEffort: aString [
-
-	reasoningEffort := aString
-]
-
 { #category : 'translating' }
 KudzuResponsesClient >> redefinitionsIn: messages [
 	"Answer the tool definitions in the system messages of messages, oldest first."
@@ -289,7 +273,7 @@ KudzuResponsesClient >> redefinitionsIn: messages [
 ]
 
 { #category : 'translating' }
-KudzuResponsesClient >> replyFrom: aResponse [
+KudzuResponsesClient >> replyFrom: aResponse for: aModel [
 	"Answer a response of the Responses API as the Messages API would have answered it."
 
 	| status output content reason stopReason |
@@ -318,7 +302,8 @@ KudzuResponsesClient >> replyFrom: aResponse [
 	^ Dictionary new
 		  at: 'id' put: (aResponse at: 'id' ifAbsent: [ nil ]);
 		  at: 'role' put: 'assistant';
-		  at: 'model' put: (aResponse at: 'model' ifAbsent: [ model ]);
+		  at: 'model'
+		  put: (aResponse at: 'model' ifAbsent: [ aModel name ]);
 		  at: 'content' put: content;
 		  at: 'stop_reason' put: stopReason;
 		  at: 'usage' put: (aResponse at: 'usage' ifAbsent: [ nil ]);

@@ -5,9 +5,9 @@ A turn runs in its own process. Each step sends the conversation to the model, t
 
 Code that I evaluate runs as a KudzuJob, which parks on errors instead of unwinding, so I can debug it. The tools are the methods of KudzuToolbox that carry a <kudzuTool:description:parameters:> pragma.
 
-The system prompt and the tools list are fixed for a conversation: the model's thinking blocks are bound to both, and sending one back with either changed is rejected. So I read the system prompt once per conversation, and only add to the tools list. A tool that appears during a conversation is added as a deferred tool, which the model finds with tool search. A tool whose definition changes is redefined in a system message appended to the conversation. Kudzu reset starts a new conversation, which picks up everything as it is.
+The system prompt and the tools list are fixed for a conversation: the model's thinking blocks are bound to both, and sending one back with either changed is rejected. So I read the system prompt once per conversation, and only add to the tools list. A tool that appears during a conversation is added as a deferred tool, which the model finds with tool search. A tool whose definition changes is redefined in a system message appended to the conversation. My reset starts a new conversation, which picks up everything as it is.
 
-My client (a KudzuClient) talks to the model. I speak the Messages API to it; a client for another API translates. If the API has no tool search, nothing is deferred: a new tool is added loaded, and the model is told about it in a system message.
+My model (a KudzuModel, which is mine alone) talks to the API through its client. I speak the Messages API to the model; a client for another API translates. Make an agent with KudzuAgent model: aModel, or KudzuAgent new for the default model. If the API has no tool search, nothing is deferred: a new tool is added loaded, and the model is told about it in a system message.
 
 Listeners receive what happens during a turn as (kind, text) pairs, where kind is #user, #assistant, #tool, #result, #error or #status. Each is called from a process of its own, so a listener that blocks (on a lock that a suspended job holds, say) doesn't stop me.
 "
@@ -15,7 +15,6 @@ Class {
 	#name : 'KudzuAgent',
 	#superclass : 'Object',
 	#instVars : [
-		'client',
 		'conversation',
 		'jobs',
 		'nextJobId',
@@ -28,11 +27,21 @@ Class {
 		'tools',
 		'shownTools',
 		'betas',
-		'loadedToolLimit'
+		'loadedToolLimit',
+		'model'
 	],
 	#category : 'Kudzu-Core',
 	#package : 'Kudzu-Core'
 }
+
+{ #category : 'instance creation' }
+KudzuAgent class >> model: aModel [
+	"An agent that talks to aModel."
+
+	^ self new
+		  model: aModel;
+		  yourself
+]
 
 { #category : 'listeners' }
 KudzuAgent >> addListener: aBlock [
@@ -84,7 +93,7 @@ KudzuAgent >> ask: aString [
 
 	self isBusy ifTrue: [
 			^ KudzuError signal:
-				  'Kudzu is busy with another turn. Evaluate Kudzu stop to interrupt it.' ].
+				  'Kudzu is busy with another turn. Send stop to interrupt it.' ].
 	loopProcess := [
 	               [ self runTurn: aString ] ensure: [
 		               loopProcess := nil ] ] newProcess.
@@ -92,19 +101,6 @@ KudzuAgent >> ask: aString [
 		priority: Processor userSchedulingPriority;
 		name: 'kudzu agent'.
 	loopProcess resume
-]
-
-{ #category : 'accessing' }
-KudzuAgent >> client [
-
-	^ client
-]
-
-{ #category : 'accessing' }
-KudzuAgent >> client: aClient [
-	"Use aClient (a KudzuClient) from the next request on. The system prompt and tools of a conversation depend on the client, and a conversation with one API can't be continued with another, so reset after changing it."
-
-	client := aClient
 ]
 
 { #category : 'private' }
@@ -215,7 +211,7 @@ KudzuAgent >> emit: aKind text: aString [
 KudzuAgent >> initialize [
 
 	super initialize.
-	client := KudzuAnthropicClient new.
+	model := KudzuModel default.
 	conversation := OrderedCollection new.
 	jobs := Dictionary new.
 	nextJobId := 0.
@@ -291,6 +287,19 @@ KudzuAgent >> maxStepsPerTurn: anInteger [
 	maxStepsPerTurn := anInteger
 ]
 
+{ #category : 'accessing' }
+KudzuAgent >> model [
+	"The model I talk to. It is mine alone: changing its settings affects no other agent."
+
+	^ model
+]
+
+{ #category : 'accessing' }
+KudzuAgent >> model: aModel [
+
+	model := aModel
+]
+
 { #category : 'private' }
 KudzuAgent >> pendingToolUses [
 
@@ -327,7 +336,7 @@ KudzuAgent >> request [
 	| attempt |
 	attempt := 0.
 	^ [
-		  client
+		  model
 			  complete: conversation asArray
 			  system: prompt
 			  tools: tools asArray
@@ -433,7 +442,7 @@ KudzuAgent >> runTurn: aString [
 
 { #category : 'conversation' }
 KudzuAgent >> startConversation [
-	"Read the system prompt and the tools for a new conversation. They stay as they are until reset, except that tools are added (see updateTools). If my client has no tool search, every tool is loaded and there is no tool search tool."
+	"Read the system prompt and the tools for a new conversation. They stay as they are until reset, except that tools are added (see updateTools). If my model has no tool search, every tool is loaded and there is no tool search tool."
 
 	| toolbox kernel grown |
 	prompt := self systemPrompt withUnixLineEndings.
@@ -449,7 +458,7 @@ KudzuAgent >> startConversation [
 		shownTools at: (spec at: 'name') put: spec ].
 	tools := OrderedCollection new.
 	tools addAll: kernel.
-	client supportsToolSearch
+	model supportsToolSearch
 		ifTrue: [
 				tools add: self toolSearchTool.
 				grown size > loadedToolLimit
@@ -490,9 +499,9 @@ KudzuAgent >> step [
 			self
 				emit: #status
 				text:
-					'The reply reached the limit of ' , client maxTokens printString
+					'The reply reached the limit of ' , model maxTokens printString
 					,
-					' tokens and was cut off. Raise it with Kudzu agent client maxTokens: if this keeps happening.' ].
+					' tokens and was cut off. Raise it with maxTokens: on the agent''s model if this keeps happening.' ].
 	stopReason = 'pause_turn' ifTrue: [ "A server tool (tool search) paused the reply; sending the conversation back lets it go on."
 		^ true ].
 	toolUses isEmpty ifTrue: [ ^ false ].
@@ -556,7 +565,7 @@ KudzuAgent >> systemPrompt [
 				  << '# What you are made of';
 				  cr;
 				  <<
-					  '- You started as the Kudzu-Core and Kudzu-UI packages: Kudzu, KudzuAgent (you), KudzuJob, KudzuListener, KudzuToolbox, KudzuChatPresenter, and the clients of the model APIs: KudzuClient and its subclasses (Kudzu agent client is the one you use). Read them to understand yourself. You may change anything, these included. Each step of a turn runs the newest version of your methods, so a broken change to the code that runs your turns stops you at your next step, and the user has to repair you by hand. Check such changes before you rely on them (Kudzu-Tests has tests of these classes), and tell the user when you make them.';
+					  '- You started as the Kudzu-Core and Kudzu-UI packages: Kudzu, KudzuAgent (you), KudzuJob, KudzuListener, KudzuToolbox, KudzuChatPresenter, and the clients of the model APIs: KudzuClient and its subclasses and the models, KudzuModel and its subclasses, which hold the settings of a model and the client it uses. Read them to understand yourself. You may change anything, these included. Each step of a turn runs the newest version of your methods, so a broken change to the code that runs your turns stops you at your next step, and the user has to repair you by hand. Check such changes before you rely on them (Kudzu-Tests has tests of these classes), and tell the user when you make them.';
 				  cr;
 				  <<
 					  '- Put what you add in packages whose names start with Kudzu-, organized as you see fit. For example (Object << #KzThing slots: { #name }; package: ''Kudzu-Memory'') install defines a class in Kudzu-Memory; check how class definitions work in this image if that fails. A method you add to a class of another package goes in an extension protocol named after your package, such as ''*Kudzu-Memory'', so that it is saved with your package. Add each new package to BaselineOfKudzu and to Kudzu''s Iceberg repository: code outside them can''t be committed or loaded into a fresh image.';
@@ -567,7 +576,10 @@ KudzuAgent >> systemPrompt [
 				  << self toolsNote;
 				  cr;
 				  <<
-					  '- This prompt is read once per conversation. Kudzu agent is you; KudzuAgent>>systemPrompt is this prompt, and a change to it takes effect in the next conversation (Kudzu reset).';
+					  '- This prompt is read once per conversation. A KudzuAgent is you; KudzuAgent>>systemPrompt is this prompt, and a change to it takes effect in the next conversation (a new agent, or KudzuAgent>>reset).'';
+				  cr;
+				  <<
+					  ''- To change the slots of a class that has instances, redefine the class with its full slot list (Object << #X slots: { ... }); never use removeInstVarNamed: (in Pharo 14 it migrates the existing instances by slot position, not by name, so values land in the wrong slots), and check the slot values afterwards, not just their names. Don''''t reshape a class that your own running turn is inside, such as KudzuAgent: frames that are already running keep the old slot positions and corrupt the object. Do it between turns, or make the change in a process that waits until you are idle.';
 				  cr;
 				  <<
 					  '- When you learn something a future version of you would need, put it where that version will meet it: a fact about a class or method in its comment, a fact every conversation needs in this prompt, rarely and briefly. Otherwise leave it out.';
@@ -626,9 +638,9 @@ KudzuAgent >> toolbox [
 
 { #category : 'prompt' }
 KudzuAgent >> toolsNote [
-	"The part of the system prompt about how new and changed tools reach the model, which depends on whether my client has tool search."
+	"The part of the system prompt about how new and changed tools reach the model, which depends on whether my model has tool search."
 
-	^ client supportsToolSearch
+	^ model supportsToolSearch
 		  ifTrue: [
 			  '- Some of your tools are deferred: you see them only after finding them with tool_search_tool_bm25. Every tool added during a conversation is deferred, so search for a tool you have just made (by its name) before calling it. If you change the name, description or parameters of a tool, the new definition is sent to you in a system message.' ]
 		  ifFalse: [
@@ -650,7 +662,7 @@ KudzuAgent >> truncate: aString [
 
 { #category : 'tools' }
 KudzuAgent >> updateTools [
-	"Bring the tools the model knows up to date with my toolbox, without changing anything already sent. A new tool is added to the tools list as a deferred tool: the API accepts a deferred tool that nothing refers to yet, and the model finds it with tool search. If my client has no tool search, the new tool is added loaded, and the model is told about it in a system message. A tool whose definition changed is redefined in a system message after the last user message, or in the system message already there if no reply came after it. A tool that was removed stays listed; calling it answers that it is unknown."
+	"Bring the tools the model knows up to date with my toolbox, without changing anything already sent. A new tool is added to the tools list as a deferred tool: the API accepts a deferred tool that nothing refers to yet, and the model finds it with tool search. If my model has no tool search, the new tool is added loaded, and the model is told about it in a system message. A tool whose definition changed is redefined in a system message after the last user message, or in the system message already there if no reply came after it. A tool that was removed stays listed; calling it answers that it is unknown."
 
 	| added changed message blocks |
 	added := OrderedCollection new.
@@ -660,7 +672,7 @@ KudzuAgent >> updateTools [
 			name := spec at: 'name'.
 			(shownTools at: name ifAbsent: [ nil ])
 				ifNil: [
-						client supportsToolSearch
+						model supportsToolSearch
 							ifTrue: [
 									tools add: (self deferred: spec).
 									self

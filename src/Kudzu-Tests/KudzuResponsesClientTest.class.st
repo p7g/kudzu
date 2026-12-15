@@ -27,7 +27,7 @@ KudzuResponsesClientTest >> assertWellFormed: aRequest [
 		assert: (aRequest headers at: 'Authorization')
 		equals: 'Bearer sk-test'.
 	body := self bodyOf: aRequest.
-	self assert: (body at: 'model') equals: agent client model.
+	self assert: (body at: 'model') equals: agent model name.
 	self assert: (body at: 'max_output_tokens') isInteger.
 	self assert: (body at: 'store') equals: false.
 	self assert: (body at: 'instructions') isString.
@@ -176,12 +176,13 @@ KudzuResponsesClientTest >> setUp [
 	server := ZnServer on: 0.
 	server onRequestRespond: [ :request | self respondTo: request ].
 	server start.
-	agent := KudzuAgent new.
-	agent client: (KudzuResponsesClient new
-			 baseUrl: 'http://127.0.0.1:' , server port printString , '/v1';
-			 apiKey: 'sk-test';
-			 model: 'test-model';
-			 yourself).
+	agent := KudzuAgent model: (KudzuOpenResponsesModel
+			          named: 'test-model'
+			          client: (KudzuResponsesClient new
+					           baseUrl:
+						           'http://127.0.0.1:' , server port printString , '/v1';
+					           apiKey: 'sk-test';
+					           yourself)).
 	agent retryDelays: #( 0.01 0.01 ).
 	listener := agent addListener: [ :kind :text |
 		            events add: kind -> text ]
@@ -283,6 +284,22 @@ KudzuResponsesClientTest >> testFailedResponseEndsTurn [
 	self assert: requests size equals: 1.
 	self assert: ((self eventsOfKind: #error) anySatisfy: [ :text |
 			 text includesSubstring: 'Something is wrong.' ])
+]
+
+{ #category : 'tests' }
+KudzuResponsesClientTest >> testModelSettingsGoInTheRequest [
+	"The model's name, token limit and reasoning effort are sent with each request, and they are the model's, not the client's."
+
+	| body |
+	agent model
+		maxTokens: 123;
+		reasoningEffort: 'low'.
+	script add: [ :b | { (self message: 'Hi.') } ].
+	agent runTurn: 'Hi.'.
+	body := self bodyOf: requests first.
+	self assert: (body at: 'model') equals: 'test-model'.
+	self assert: (body at: 'max_output_tokens') equals: 123.
+	self assert: ((body at: 'reasoning') at: 'effort') equals: 'low'
 ]
 
 { #category : 'tests' }
