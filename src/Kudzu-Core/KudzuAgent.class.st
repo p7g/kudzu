@@ -576,10 +576,10 @@ KudzuAgent >> systemPrompt [
 				  << self toolsNote;
 				  cr;
 				  <<
-					  '- This prompt is read once per conversation. A KudzuAgent is you; KudzuAgent>>systemPrompt is this prompt, and a change to it takes effect in the next conversation (a new agent, or KudzuAgent>>reset).'';
+					  '- This prompt is read once per conversation. A KudzuAgent is you; KudzuAgent>>systemPrompt is this prompt, and a change to it takes effect in the next conversation (a new agent, or KudzuAgent>>reset).';
 				  cr;
 				  <<
-					  ''- To change the slots of a class that has instances, redefine the class with its full slot list (Object << #X slots: { ... }); never use removeInstVarNamed: (in Pharo 14 it migrates the existing instances by slot position, not by name, so values land in the wrong slots), and check the slot values afterwards, not just their names. Don''''t reshape a class that your own running turn is inside, such as KudzuAgent: frames that are already running keep the old slot positions and corrupt the object. Do it between turns, or make the change in a process that waits until you are idle.';
+					  '- To change the slots of a class that has instances, redefine the class with its full slot list (Object << #X slots: { ... }); never use removeInstVarNamed: (in Pharo 14 it migrates the existing instances by slot position, not by name, so values land in the wrong slots), and check the slot values afterwards, not just their names. Don''t reshape a class that your own running turn is inside, such as KudzuAgent: frames that are already running keep the old slot positions and corrupt the object. Do it between turns, or make the change in a process that waits until you are idle.';
 				  cr;
 				  <<
 					  '- When you learn something a future version of you would need, put it where that version will meet it: a fact about a class or method in its comment, a fact every conversation needs in this prompt, rarely and briefly. Otherwise leave it out.';
