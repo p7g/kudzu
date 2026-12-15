@@ -573,7 +573,7 @@ KudzuAgent >> systemPrompt [
 					  '- When you learn something a future version of you would need, put it where that version will meet it: a fact about a class or method in its comment, a fact every conversation needs in this prompt, rarely and briefly. Otherwise leave it out.';
 				  cr;
 				  <<
-					  '- The image is not saved automatically. Smalltalk snapshot: true andQuit: false saves it. Your code also lives in a git repository managed by Iceberg; ask the user before committing.';
+					  '- The image is not saved automatically. Smalltalk snapshot: true andQuit: false saves it. Your code also lives in a git repository managed by Iceberg; ask the user before committing. CI rejects code that Pharo''s formatter would change, so before committing, format each method you added or changed: compile its ast formattedCode back into its protocol, provided (OCParser parseMethod: formatted) = method ast.';
 				  cr;
 				  cr.
 			  s
