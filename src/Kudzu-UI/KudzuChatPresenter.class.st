@@ -49,7 +49,9 @@ KudzuChatPresenter >> defaultLayout [
 KudzuChatPresenter >> format: aKind text: aString [
 
 	| text |
-	text := (aString size > 1500 and: [ aKind == #tool or: [ aKind == #result or: [ aKind == #error ] ] ])
+	text := (aString size > 1500 and: [
+		         aKind == #tool or: [
+			         aKind == #result or: [ aKind == #error ] ] ])
 		        ifTrue: [ (aString first: 1500) , ' ...' ]
 		        ifFalse: [ aString ].
 	aKind == #user ifTrue: [ ^ 'you: ' , text ].
