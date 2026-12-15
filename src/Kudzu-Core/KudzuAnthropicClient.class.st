@@ -8,50 +8,19 @@ The API key comes from the ANTHROPIC_API_KEY environment variable unless one is 
 
 I mark the system prompt and the end of the conversation as cache breakpoints, so each step of a turn only pays full price for what is new. That only works while the tools and the system prompt stay the same from one request to the next: the cache matches requests by their prefix. The agent keeps them the same for a whole conversation anyway, because the model's thinking blocks are bound to them.
 
-An error answer from the API is signaled as a KudzuApiError; the agent decides whether to retry it.
+The agent speaks the Messages API, so I send its conversation as it is.
 "
 Class {
 	#name : 'KudzuAnthropicClient',
-	#superclass : 'Object',
-	#instVars : [
-		'apiKey',
-		'model',
-		'maxTokens',
-		'baseUrl'
-	],
+	#superclass : 'KudzuClient',
 	#category : 'Kudzu-Core',
 	#package : 'Kudzu-Core'
 }
 
 { #category : 'accessing' }
-KudzuAnthropicClient >> apiKey [
+KudzuAnthropicClient >> apiName [
 
-	^ apiKey ifNil: [
-			  Smalltalk os environment at: 'ANTHROPIC_API_KEY' ifAbsent: [
-					  KudzuError signal:
-						  'No API key. Set ANTHROPIC_API_KEY before starting Pharo, or evaluate: Kudzu agent client apiKey: ''sk-ant-...''' ] ]
-]
-
-{ #category : 'accessing' }
-KudzuAnthropicClient >> apiKey: aString [
-
-	apiKey := aString
-]
-
-{ #category : 'accessing' }
-KudzuAnthropicClient >> baseUrl: aString [
-
-	baseUrl := aString
-]
-
-{ #category : 'requesting' }
-KudzuAnthropicClient >> complete: messages system: systemText tools: toolSpecs [
-
-	^ self
-		  complete: messages
-		  system: systemText
-		  tools: toolSpecs
-		  betas: #(  )
+	^ 'Anthropic API'
 ]
 
 { #category : 'requesting' }
@@ -81,100 +50,33 @@ KudzuAnthropicClient >> ephemeral [
 		  yourself
 ]
 
-{ #category : 'private' }
-KudzuAnthropicClient >> errorMessageIn: json [
-
-	^ [ (json at: 'error') at: 'message' ]
-		  on: Error
-		  do: [ :ex | json printString ]
-]
-
 { #category : 'initialization' }
 KudzuAnthropicClient >> initialize [
 
 	super initialize.
+	apiKeyVariable := 'ANTHROPIC_API_KEY'.
 	model := 'claude-opus-5-5'.
 	maxTokens := 16000.
 	baseUrl := 'https://api.anthropic.com'
 ]
 
-{ #category : 'accessing' }
-KudzuAnthropicClient >> maxTokens [
-
-	^ maxTokens
-]
-
-{ #category : 'accessing' }
-KudzuAnthropicClient >> maxTokens: anInteger [
-
-	maxTokens := anInteger
-]
-
-{ #category : 'accessing' }
-KudzuAnthropicClient >> model [
-
-	^ model
-]
-
-{ #category : 'accessing' }
-KudzuAnthropicClient >> model: aString [
-
-	model := aString
-]
-
 { #category : 'private' }
 KudzuAnthropicClient >> post: body betas: betaNames [
 
-	| http response contents json |
-	http := ZnClient new.
-	[
-		http
-			url: baseUrl , '/v1/messages';
-			headerAt: 'x-api-key' put: self apiKey;
-			headerAt: 'anthropic-version' put: '2023-06-01';
-			timeout: 600;
-			yourself.
-		betaNames isEmpty ifFalse: [
-			http headerAt: 'anthropic-beta' put: (',' join: betaNames) ].
-		http
-			entity: (ZnEntity
-					 with: (STONJSON toString: body)
-					 type: ZnMimeType applicationJson);
-			post.
-		response := http response ] ensure: [ http close ].
-	contents := response contents ifNil: [ '' ].
-	contents isString ifFalse: [ contents := contents utf8Decoded ].
-	json := [ STONJSON fromString: contents ]
-		        on: Error
-		        do: [ :ex | nil ].
-	response isSuccess ifFalse: [
-			^ KudzuApiError new
-				  statusCode: response code;
-				  retryAfter: (self retryAfterIn: response);
-				  signal:
-					  'Anthropic API error (HTTP ' , response code printString
-					  , '): ' , (json
-							   ifNil: [ contents first: (contents size min: 500) ]
-							   ifNotNil: [ self errorMessageIn: json ]) ].
-	json ifNil: [
-			KudzuError signal:
-				'Unreadable response (HTTP ' , response code printString , '): '
-				, (contents first: (contents size min: 500)) ].
-	^ json
+	| headers |
+	headers := Dictionary new
+		           at: 'x-api-key' put: self apiKey;
+		           at: 'anthropic-version' put: '2023-06-01';
+		           yourself.
+	betaNames isEmpty ifFalse: [
+		headers at: 'anthropic-beta' put: (',' join: betaNames) ].
+	^ self post: body to: '/v1/messages' headers: headers
 ]
 
-{ #category : 'private' }
-KudzuAnthropicClient >> retryAfterIn: aResponse [
-	"Answer the seconds of the response's Retry-After header, or nil if it has none that is a number."
+{ #category : 'testing' }
+KudzuAnthropicClient >> supportsToolSearch [
 
-	| value |
-	value := aResponse headers at: 'Retry-After' ifAbsent: [ ^ nil ].
-	value := [ value trimBoth asNumber ]
-		         on: Error
-		         do: [ :ex | nil ].
-	^ (value isNumber and: [ value >= 0 ])
-		  ifTrue: [ value ]
-		  ifFalse: [ nil ]
+	^ true
 ]
 
 { #category : 'private' }

@@ -2,7 +2,7 @@
 
 A self-modifying agent that lives in a Pharo image and grows by changing it.
 
-The kernel is small: an agent loop that talks to the Anthropic Messages API, a toolbox, and a job runner whose jobs park on errors instead of unwinding. Everything else (integrations, a web UI, schedules, new workflows) is meant to be grown by the agent itself, inside the running image.
+The kernel is small: an agent loop that talks to a model (through the Anthropic Messages API, or any API that follows Open Responses), a toolbox, and a job runner whose jobs park on errors instead of unwinding. Everything else (integrations, a web UI, schedules, new workflows) is meant to be grown by the agent itself, inside the running image.
 
 ## Loading
 
@@ -23,6 +23,28 @@ Start Pharo with `ANTHROPIC_API_KEY` set, or set the key in the image:
 Kudzu agent client apiKey: 'sk-ant-...'.
 Kudzu agent client model: 'claude-opus-5-5'.   "the default"
 ```
+
+### Other models
+
+`KudzuResponsesClient` talks to any API that follows Open Responses, the open specification of OpenAI's Responses API. For DeepSeek, start Pharo with `DEEPSEEK_API_KEY` set, then:
+
+```smalltalk
+Kudzu agent client: KudzuResponsesClient deepseek.   "model deepseek-v4-pro"
+Kudzu reset.
+```
+
+For another provider, give its base URL, the environment variable that holds its key, and a model:
+
+```smalltalk
+Kudzu agent client: (KudzuResponsesClient new
+	baseUrl: 'https://api.openai.com/v1';
+	apiKeyVariable: 'OPENAI_API_KEY';
+	model: '...';
+	yourself).
+Kudzu reset.
+```
+
+Reset after changing the client: a conversation can't move from one API to another, and its system prompt and tools depend on the client.
 
 ## Using it
 
@@ -49,6 +71,13 @@ A turn runs in its own process, so the image stays usable while the agent works.
 - A tool whose name, description or parameters change keeps its first definition in the list; the new one is sent in a system message appended to the conversation (beta `inline-tools-2026-09-15`). Changing only a tool's code changes nothing the API sees.
 - At the start of a conversation, `Kudzu-Core`'s tools are always loaded. The tools the agent has grown are loaded too while there are at most `Kudzu agent loadedToolLimit` of them (10), and deferred otherwise.
 - A change to `KudzuAgent>>systemPrompt` takes effect in the next conversation. `Kudzu reset` starts one.
+
+**Other APIs.** The agent keeps its conversation in the shape of the Messages API. `KudzuResponsesClient` translates it to Open Responses input items for each request, and translates the response back. Some parts have no counterpart there:
+
+- There is no tool search, so no tool is deferred. A tool grown during a conversation is added to the end of the tools list, and the model is told about it in a message.
+- A tool whose definition changes is redefined in the tools list itself, and the model is told so in a message where the Messages API would have had the new definition.
+- Reasoning comes back with its encrypted content and is kept in the conversation as it came, so nothing is stored on the provider's side (`store: false`).
+- Providers cache prompts by prefix on their own, without breakpoints.
 
 **Kernel and growth.** `Kudzu-Core` and `Kudzu-UI` are where the agent starts, not a boundary: it may change anything, them included, and is asked to tell you when it does. What it adds goes in packages of its own, named `Kudzu-*` and organized as it sees fit; it adds each one to `BaselineOfKudzu` and to the Iceberg repository, so that you can commit them and load them into a fresh image. If it breaks itself, the Pharo browser and debugger are your way back in.
 
@@ -83,6 +112,6 @@ The script needs a Pharo VM and a Pharo 13 image: set `PHARO_VM` and `PHARO_IMAG
 
 ## Status
 
-The kernel loads and its tests pass on Pharo 13.1, and CI runs them on every pull request. A fix-and-continue turn runs end to end through the chat window against a scripted stand-in for the Messages API.
+The kernel loads and its tests pass on Pharo 13.1, and CI runs them on every pull request. A fix-and-continue turn runs end to end through the chat window against a scripted stand-in for the Messages API. Against DeepSeek (`deepseek-v4-pro`, through `KudzuResponsesClient`), real turns evaluate code, fix a broken method and restart its frame, and grow a new tool and call it.
 
 Not built yet, and meant to be grown by the agent rather than added to the kernel: saving the conversation outside the image, and compacting it before it outgrows the model's context window. Until then a long conversation ends in API errors, and `Kudzu reset` starts a new one.
