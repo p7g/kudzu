@@ -4,7 +4,7 @@
 #   scripts/format.sh           rewrite src/ in place
 #   scripts/format.sh --check   change nothing; exit 1 if anything is not formatted
 #
-# Needs a Pharo VM and a Pharo 13 image. Set PHARO_VM and PHARO_IMAGE, or install them at
+# Needs a Pharo VM and a Pharo 14 image. Set PHARO_VM and PHARO_IMAGE, or install them at
 # /opt/pharo/vm/bin/pharo and /opt/pharo/image/Pharo.image. The image is copied, never modified.
 #
 # The packages are loaded into the image, every method is formatted, and the packages are

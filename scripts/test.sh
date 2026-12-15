@@ -1,7 +1,7 @@
 #!/bin/bash
-# Load src/ into a copy of a Pharo 13 image and run its tests. Exits 1 if any test fails.
+# Load src/ into a copy of a Pharo 14 image and run its tests. Exits 1 if any test fails.
 #
-# Needs a Pharo VM and a Pharo 13 image. Set PHARO_VM and PHARO_IMAGE, or install them at
+# Needs a Pharo VM and a Pharo 14 image. Set PHARO_VM and PHARO_IMAGE, or install them at
 # /opt/pharo/vm/bin/pharo and /opt/pharo/image/Pharo.image. The image is copied, never modified.
 
 set -euo pipefail

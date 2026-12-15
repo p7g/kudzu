@@ -16,16 +16,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Pharo 13
+      - name: Install Pharo 14
         run: |
           pharo="$RUNNER_TEMP/pharo"
           mkdir -p "$pharo"
-          curl -fsSL https://files.pharo.org/get-files/130/pharo-vm-Linux-x86_64-stable.zip -o "$pharo/vm.zip"
+          curl -fsSL https://files.pharo.org/get-files/140/pharo-vm-Linux-x86_64-stable.zip -o "$pharo/vm.zip"
           unzip -q "$pharo/vm.zip" -d "$pharo/vm"
-          curl -fsSL https://files.pharo.org/get-files/130/pharoImage-x86_64.zip -o "$pharo/image.zip"
+          curl -fsSL https://files.pharo.org/get-files/140/pharoImage-x86_64.zip -o "$pharo/image.zip"
           unzip -q "$pharo/image.zip" -d "$pharo/image"
-          mv "$pharo"/image/Pharo13*.image "$pharo/image/Pharo.image"
-          mv "$pharo"/image/Pharo13*.changes "$pharo/image/Pharo.changes"
+          mv "$pharo"/image/Pharo14*.image "$pharo/image/Pharo.image"
+          mv "$pharo"/image/Pharo14*.changes "$pharo/image/Pharo.changes"
           echo "PHARO_VM=$pharo/vm/pharo" >> "$GITHUB_ENV"
           echo "PHARO_IMAGE=$pharo/image/Pharo.image" >> "$GITHUB_ENV"
 

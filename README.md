@@ -6,7 +6,7 @@ The kernel is small: an agent loop that talks to a model (through the Anthropic 
 
 ## Loading
 
-Pharo 13 or 14. Clone this repository, then in a Playground:
+Pharo 14. Clone this repository, then in a Playground:
 
 ```smalltalk
 Metacello new
@@ -17,43 +17,50 @@ Metacello new
 
 Or add the clone in Iceberg (Add, then Import from existing clone) and install the baseline from its context menu, which also lets you commit what the agent grows.
 
-Start Pharo with `ANTHROPIC_API_KEY` set, or set the key in the image:
+Start Pharo with `ANTHROPIC_API_KEY` set, or set the key in the image. The key belongs to the client, which the Claude models share, so it is set once:
 
 ```smalltalk
-Kudzu agent client apiKey: 'sk-ant-...'.
-Kudzu agent client model: 'claude-opus-5-5'.   "the default"
+KudzuAnthropicClient default apiKey: 'sk-ant-...'.
 ```
 
-### Other models
+### Models
 
-`KudzuResponsesClient` talks to any API that follows Open Responses, the open specification of OpenAI's Responses API. For DeepSeek, start Pharo with `DEEPSEEK_API_KEY` set, then:
+An agent talks to a model, a `KudzuModel`. A model holds what is particular to it: the name the API knows it by, the token limit and, for Open Responses models, the reasoning effort. It also holds the client of its API, which holds the API key and where requests go. Each agent has a model of its own, so you can have conversations on models of different cost or from different providers at once.
 
 ```smalltalk
-Kudzu agent client: KudzuResponsesClient deepseek.   "model deepseek-v4-pro"
-Kudzu reset.
+KudzuClaudeModel opus.      "the default, KudzuModel default"
+KudzuClaudeModel sonnet.
+KudzuClaudeModel haiku.
+KudzuOpenResponsesModel deepseekPro.
 ```
 
-For another provider, give its base URL, the environment variable that holds its key, and a model:
+Each preset answers a new model on the shared client of its provider, so changing one agent's model (`agent model maxTokens: 4000`) affects no other agent.
+
+`KudzuResponsesClient` talks to any API that follows Open Responses, the open specification of OpenAI's Responses API. For DeepSeek, start Pharo with `DEEPSEEK_API_KEY` set. For another provider, make a client with its base URL and the environment variable that holds its key, and a model on it:
 
 ```smalltalk
-Kudzu agent client: (KudzuResponsesClient new
-	baseUrl: 'https://api.openai.com/v1';
-	apiKeyVariable: 'OPENAI_API_KEY';
-	model: '...';
-	yourself).
-Kudzu reset.
+KudzuOpenResponsesModel
+	named: '...'
+	client: (KudzuResponsesClient new
+		baseUrl: 'https://api.openai.com/v1';
+		apiKeyVariable: 'OPENAI_API_KEY';
+		yourself).
 ```
 
-Reset after changing the client: a conversation can't move from one API to another, and its system prompt and tools depend on the client.
+A conversation can't move from one API to another, and its system prompt and tools depend on the API, so an agent keeps the model it started with.
 
 ## Using it
 
+There is no global agent: each of these makes a new one, on the default model or on the model you give.
+
 ```smalltalk
-Kudzu open.              "chat window"
-Kudzu ask: 'Hello'.      "from a Playground; output goes to the Transcript"
-Kudzu stop.              "interrupt the current turn"
-Kudzu reset.             "forget the conversation and terminate all jobs"
+Kudzu open.                              "chat window"
+Kudzu openWith: KudzuClaudeModel haiku.  "the same, on another model"
+Kudzu ask: 'Hello'.                      "from a Playground; output goes to the Transcript; answers the agent"
+Kudzu ask: 'Hello' model: aModel.
 ```
+
+An agent understands `stop` (interrupt the current turn) and `reset` (forget the conversation and terminate all jobs), and its window has a Stop button.
 
 A turn runs in its own process, so the image stays usable while the agent works. The image is not saved automatically.
 
@@ -69,8 +76,8 @@ A turn runs in its own process, so the image stays usable while the agent works.
 
 - A tool grown during a conversation is added at the end of the list as a deferred tool. The model doesn't see it until it finds it with tool search (`tool_search_tool_bm25`), which is in the list from the start.
 - A tool whose name, description or parameters change keeps its first definition in the list; the new one is sent in a system message appended to the conversation (beta `inline-tools-2026-09-15`). Changing only a tool's code changes nothing the API sees.
-- At the start of a conversation, `Kudzu-Core`'s tools are always loaded. The tools the agent has grown are loaded too while there are at most `Kudzu agent loadedToolLimit` of them (10), and deferred otherwise.
-- A change to `KudzuAgent>>systemPrompt` takes effect in the next conversation. `Kudzu reset` starts one.
+- At the start of a conversation, `Kudzu-Core`'s tools are always loaded. The tools the agent has grown are loaded too while there are at most an agent's `loadedToolLimit` of them (10), and deferred otherwise.
+- A change to `KudzuAgent>>systemPrompt` takes effect in the next conversation. `KudzuAgent>>reset` starts one.
 
 **Other APIs.** The agent keeps its conversation in the shape of the Messages API. `KudzuResponsesClient` translates it to Open Responses input items for each request, and translates the response back. Some parts have no counterpart there:
 
@@ -83,9 +90,9 @@ A turn runs in its own process, so the image stays usable while the agent works.
 
 **Hot swapping.** Each step of a turn is a fresh message send, so changes to the agent's own methods take effect from the next step.
 
-**Failures.** Requests that fail with a rate limit, overload, server or network error are retried, after the delays in `Kudzu agent retryDelays` or as long as the API asks. A reply that reaches `max_tokens` is kept, but a tool call it was cut off in is not run; the model is told so and can send it again. Any other error ends the turn and is reported with the top of its stack, so the next turn can start.
+**Failures.** Requests that fail with a rate limit, overload, server or network error are retried, after the delays in an agent's `retryDelays` or as long as the API asks. A reply that reaches `max_tokens` is kept, but a tool call it was cut off in is not run; the model is told so and can send it again. Any other error ends the turn and is reported with the top of its stack, so the next turn can start.
 
-**Listeners.** The chat window and the Transcript log follow a turn through listeners (`Kudzu agent addListener:`). Each listener is called from a process of its own, so one that blocks holds up only itself. That matters because a suspended job keeps the locks it holds: a job parked inside the Transcript's critical section would otherwise stop the agent at its next log line.
+**Listeners.** The chat window and the Transcript log follow a turn through listeners (`KudzuAgent>>addListener:`). Each listener is called from a process of its own, so one that blocks holds up only itself. That matters because a suspended job keeps the locks it holds: a job parked inside the Transcript's critical section would otherwise stop the agent at its next log line.
 
 **Prompt caching.** The system prompt and the end of the conversation are cache breakpoints. The cache matches requests by their prefix, which the rules above keep intact. The first deferred tool added to a conversation costs one cache miss; later ones don't. The system prompt holds nothing that changes between conversations for no reason (not even the time), so each new conversation can reuse it from the cache.
 
@@ -108,10 +115,10 @@ scripts/format.sh           # rewrite src/
 scripts/format.sh --check   # exit 1 if anything is not formatted
 ```
 
-The script needs a Pharo VM and a Pharo 13 image: set `PHARO_VM` and `PHARO_IMAGE`, or install them at `/opt/pharo/vm/bin/pharo` and `/opt/pharo/image/Pharo.image`. It works on a copy of the image. A method whose formatted source would not compile to the same code is left alone and reported.
+The script needs a Pharo VM and a Pharo 14 image: set `PHARO_VM` and `PHARO_IMAGE`, or install them at `/opt/pharo/vm/bin/pharo` and `/opt/pharo/image/Pharo.image`. It works on a copy of the image. A method whose formatted source would not compile to the same code is left alone and reported.
 
 ## Status
 
-The kernel loads and its tests pass on Pharo 13.1, and CI runs them on every pull request. A fix-and-continue turn runs end to end through the chat window against a scripted stand-in for the Messages API. Against DeepSeek (`deepseek-v4-pro`, through `KudzuResponsesClient`), real turns evaluate code, fix a broken method and restart its frame, and grow a new tool and call it.
+The kernel loads and its tests pass on Pharo 14, and CI runs them on every pull request. A fix-and-continue turn runs end to end through the chat window against a scripted stand-in for the Messages API. Against DeepSeek (`deepseek-v4-pro`, through `KudzuResponsesClient`), real turns evaluate code, fix a broken method and restart its frame, and grow a new tool and call it.
 
-Not built yet, and meant to be grown by the agent rather than added to the kernel: saving the conversation outside the image, and compacting it before it outgrows the model's context window. Until then a long conversation ends in API errors, and `Kudzu reset` starts a new one.
+Not built yet, and meant to be grown by the agent rather than added to the kernel: saving the conversation outside the image, and compacting it before it outgrows the model's context window. Until then a long conversation ends in API errors, and an agent's `reset` starts a new one.
