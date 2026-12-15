@@ -16,8 +16,7 @@ Class {
 KudzuApiError >> isRetryable [
 	"Request timeout, conflict, rate limit and server errors (529 is overloaded) can succeed on a later try. Anything else is a problem with the request itself."
 
-	^ statusCode notNil and: [
-		  (#( 408 409 429 ) includes: statusCode) or: [ statusCode >= 500 ] ]
+	^ statusCode notNil and: [ (#( 408 409 429 ) includes: statusCode) or: [ statusCode >= 500 ] ]
 ]
 
 { #category : 'accessing' }

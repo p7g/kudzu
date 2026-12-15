@@ -55,8 +55,7 @@ KudzuResponsesClient >> blocksFromOutput: outputItems [
 			type = 'message'
 				ifTrue: [
 						(item at: 'content' ifAbsent: [ #(  ) ]) do: [ :part |
-								(part at: 'type' ifAbsent: [ nil ]) = 'output_text' ifTrue: [
-									blocks add: (self textBlock: (part at: 'text')) ] ] ]
+							(part at: 'type' ifAbsent: [ nil ]) = 'output_text' ifTrue: [ blocks add: (self textBlock: (part at: 'text')) ] ] ]
 				ifFalse: [
 						type = 'function_call'
 							ifTrue: [ blocks add: (self toolUseFrom: item) ]
@@ -88,8 +87,7 @@ KudzuResponsesClient >> complete: messages system: systemText tools: toolSpecs b
 					 at: 'effort' put: effort;
 					 yourself) ].
 	^ self
-		  replyFrom:
-			  (self post: body to: '/responses' headers: (Dictionary new
+		  replyFrom: (self post: body to: '/responses' headers: (Dictionary new
 					    at: 'Authorization' put: 'Bearer ' , self apiKey;
 					    yourself))
 		  for: aModel
@@ -113,9 +111,8 @@ KudzuResponsesClient >> functionCallFrom: aToolUse [
 		  at: 'type' put: 'function_call';
 		  at: 'call_id' put: (aToolUse at: 'id');
 		  at: 'name' put: (aToolUse at: 'name');
-		  at: 'arguments' put: (aToolUse at: 'arguments' ifAbsent: [
-					   STONJSON toString:
-							   (aToolUse at: 'input' ifAbsent: [ Dictionary new ]) ]);
+		  at: 'arguments'
+		  put: (aToolUse at: 'arguments' ifAbsent: [ STONJSON toString: (aToolUse at: 'input' ifAbsent: [ Dictionary new ]) ]);
 		  yourself
 ]
 
@@ -126,12 +123,8 @@ KudzuResponsesClient >> functionCallOutputFrom: aToolResult [
 	| content |
 	content := aToolResult at: 'content' ifAbsent: [ '' ].
 	content isString ifFalse: [
-			content := String lf join:
-				           ((content select: [ :block |
-					             (block at: 'type') = 'text' ]) collect: [ :block |
-					            block at: 'text' ]) ].
-	(aToolResult at: 'is_error' ifAbsent: [ false ]) ifTrue: [
-		content := 'Error: ' , content ].
+		content := String lf join: ((content select: [ :block | (block at: 'type') = 'text' ]) collect: [ :block | block at: 'text' ]) ].
+	(aToolResult at: 'is_error' ifAbsent: [ false ]) ifTrue: [ content := 'Error: ' , content ].
 	^ Dictionary new
 		  at: 'type' put: 'function_call_output';
 		  at: 'call_id' put: (aToolResult at: 'tool_use_id');
@@ -145,8 +138,7 @@ KudzuResponsesClient >> functionToolFrom: aToolSpec [
 	^ Dictionary new
 		  at: 'type' put: 'function';
 		  at: 'name' put: (aToolSpec at: 'name');
-		  at: 'description'
-		  put: (aToolSpec at: 'description' ifAbsent: [ '' ]);
+		  at: 'description' put: (aToolSpec at: 'description' ifAbsent: [ '' ]);
 		  at: 'parameters' put: (aToolSpec at: 'input_schema');
 		  yourself
 ]
@@ -157,13 +149,10 @@ KudzuResponsesClient >> functionToolsFrom: toolSpecs redefinedIn: messages [
 
 	| tools |
 	tools := OrderedCollection new.
-	toolSpecs do: [ :spec |
-			(spec includesKey: 'type') ifFalse: [
-				tools add: (self functionToolFrom: spec) ] ].
+	toolSpecs do: [ :spec | (spec includesKey: 'type') ifFalse: [ tools add: (self functionToolFrom: spec) ] ].
 	(self redefinitionsIn: messages) do: [ :spec |
 			| index |
-			index := tools findFirst: [ :tool |
-				         (tool at: 'name') = (spec at: 'name') ].
+			index := tools findFirst: [ :tool | (tool at: 'name') = (spec at: 'name') ].
 			index = 0
 				ifTrue: [ tools add: (self functionToolFrom: spec) ]
 				ifFalse: [ tools at: index put: (self functionToolFrom: spec) ] ].
@@ -175,8 +164,7 @@ KudzuResponsesClient >> hasRefusalIn: outputItems [
 
 	^ outputItems anySatisfy: [ :item |
 			  (item at: 'type' ifAbsent: [ nil ]) = 'message' and: [
-					  (item at: 'content' ifAbsent: [ #(  ) ]) anySatisfy: [ :part |
-						  (part at: 'type' ifAbsent: [ nil ]) = 'refusal' ] ] ]
+				  (item at: 'content' ifAbsent: [ #(  ) ]) anySatisfy: [ :part | (part at: 'type' ifAbsent: [ nil ]) = 'refusal' ] ] ]
 ]
 
 { #category : 'initialization' }
@@ -211,12 +199,9 @@ KudzuResponsesClient >> inputFrom: messages [
 									ifTrue: [ texts add: (block at: 'text') ]
 									ifFalse: [
 											flush value.
-											type = 'tool_use' ifTrue: [
-												items add: (self functionCallFrom: block) ].
-											type = 'tool_result' ifTrue: [
-												items add: (self functionCallOutputFrom: block) ].
-											type = 'responses_item' ifTrue: [
-												items add: (block at: 'item') ] ] ].
+											type = 'tool_use' ifTrue: [ items add: (self functionCallFrom: block) ].
+											type = 'tool_result' ifTrue: [ items add: (self functionCallOutputFrom: block) ].
+											type = 'responses_item' ifTrue: [ items add: (block at: 'item') ] ] ].
 						flush value ] ].
 	^ items asArray
 ]
@@ -247,14 +232,10 @@ KudzuResponsesClient >> noteForSystemMessage: aMessage [
 	names := OrderedCollection new.
 	texts := OrderedCollection new.
 	(self contentBlocksOf: aMessage) do: [ :block |
-			(block at: 'type') = 'tool_addition' ifTrue: [
-				names add: (((block at: 'tool') at: 'definition') at: 'name') ].
-			(block at: 'type') = 'text' ifTrue: [
-				texts add: (block at: 'text') ] ].
+			(block at: 'type') = 'tool_addition' ifTrue: [ names add: (((block at: 'tool') at: 'definition') at: 'name') ].
+			(block at: 'type') = 'text' ifTrue: [ texts add: (block at: 'text') ] ].
 	names isEmpty ifFalse: [
-			texts addFirst:
-				'The definitions of these tools changed: ' , (', ' join: names)
-				, '. Your tools list has the new ones.' ].
+		texts addFirst: 'The definitions of these tools changed: ' , (', ' join: names) , '. Your tools list has the new ones.' ].
 	^ self messageItem: 'developer' texts: texts
 ]
 
@@ -267,8 +248,7 @@ KudzuResponsesClient >> redefinitionsIn: messages [
 	messages do: [ :message |
 			(message at: 'role') = 'system' ifTrue: [
 					(self contentBlocksOf: message) do: [ :block |
-							(block at: 'type') = 'tool_addition' ifTrue: [
-								specs add: ((block at: 'tool') at: 'definition') ] ] ] ].
+						(block at: 'type') = 'tool_addition' ifTrue: [ specs add: ((block at: 'tool') at: 'definition') ] ] ] ].
 	^ specs
 ]
 
@@ -285,25 +265,21 @@ KudzuResponsesClient >> replyFrom: aResponse for: aModel [
 		          ifTrue: [
 				          (aResponse at: 'incomplete_details' ifAbsent: [ nil ])
 					          ifNil: [ nil ]
-					          ifNotNil: [ :details |
-					          details at: 'reason' ifAbsent: [ nil ] ] ]
+					          ifNotNil: [ :details | details at: 'reason' ifAbsent: [ nil ] ] ]
 		          ifFalse: [ nil ].
 	stopReason := reason = 'max_output_tokens'
 		              ifTrue: [ 'max_tokens' ]
 		              ifFalse: [
-				              (reason = 'content_filter' or: [
-					               self hasRefusalIn: output ])
+				              (reason = 'content_filter' or: [ self hasRefusalIn: output ])
 					              ifTrue: [ 'refusal' ]
 					              ifFalse: [
-							              (content anySatisfy: [ :block |
-								               (block at: 'type') = 'tool_use' ])
+							              (content anySatisfy: [ :block | (block at: 'type') = 'tool_use' ])
 								              ifTrue: [ 'tool_use' ]
 								              ifFalse: [ 'end_turn' ] ] ].
 	^ Dictionary new
 		  at: 'id' put: (aResponse at: 'id' ifAbsent: [ nil ]);
 		  at: 'role' put: 'assistant';
-		  at: 'model'
-		  put: (aResponse at: 'model' ifAbsent: [ aModel name ]);
+		  at: 'model' put: (aResponse at: 'model' ifAbsent: [ aModel name ]);
 		  at: 'content' put: content;
 		  at: 'stop_reason' put: stopReason;
 		  at: 'usage' put: (aResponse at: 'usage' ifAbsent: [ nil ]);
@@ -325,8 +301,7 @@ KudzuResponsesClient >> signalFailure: aResponse [
 						   code = 'server_error'
 							   ifTrue: [ 500 ]
 							   ifFalse: [ 400 ] ]);
-		  signal: self apiName , ' error (response failed): '
-			  , (error at: 'message' ifAbsent: [ aResponse printString ])
+		  signal: self apiName , ' error (response failed): ' , (error at: 'message' ifAbsent: [ aResponse printString ])
 ]
 
 { #category : 'translating' }

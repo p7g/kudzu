@@ -70,8 +70,7 @@ KudzuAnthropicClient >> post: body betas: betaNames [
 		           at: 'x-api-key' put: self apiKey;
 		           at: 'anthropic-version' put: '2023-06-01';
 		           yourself.
-	betaNames isEmpty ifFalse: [
-		headers at: 'anthropic-beta' put: (',' join: betaNames) ].
+	betaNames isEmpty ifFalse: [ headers at: 'anthropic-beta' put: (',' join: betaNames) ].
 	^ self post: body to: '/v1/messages' headers: headers
 ]
 

@@ -58,27 +58,19 @@ KudzuAgent >> addUserText: aString [
 	| content last trailing |
 	"A system message sent with a request that got no reply must stay last, or be followed by a reply. Nothing was bound to it, so take it off, add the user's text, and put it back."
 	trailing := OrderedCollection new.
-	[
-		conversation notEmpty and: [
-			(conversation last at: 'role') = 'system' ] ] whileTrue: [
+	[ conversation notEmpty and: [ (conversation last at: 'role') = 'system' ] ] whileTrue: [
 		trailing addFirst: conversation removeLast ].
 	content := OrderedCollection new.
 	self pendingToolUses do: [ :use |
-			content add: (self
-					 toolResultFor: use
-					 content: 'Interrupted before this tool call ran.'
-					 isError: true) ].
+		content add: (self toolResultFor: use content: 'Interrupted before this tool call ran.' isError: true) ].
 	content add: (Dictionary new
 			 at: 'type' put: 'text';
 			 at: 'text' put: aString;
 			 yourself).
-	(conversation notEmpty and: [
-		 (conversation last at: 'role') = 'user' ])
+	(conversation notEmpty and: [ (conversation last at: 'role') = 'user' ])
 		ifTrue: [
 				last := conversation last.
-				last
-					at: 'content'
-					put: (self contentBlocksOf: last) , content asArray ]
+				last at: 'content' put: (self contentBlocksOf: last) , content asArray ]
 		ifFalse: [
 				conversation add: (Dictionary new
 						 at: 'role' put: 'user';
@@ -91,12 +83,8 @@ KudzuAgent >> addUserText: aString [
 KudzuAgent >> ask: aString [
 	"Start a turn in the background and answer immediately. Follow it through a listener (the Transcript by default) or the chat window."
 
-	self isBusy ifTrue: [
-			^ KudzuError signal:
-				  'Kudzu is busy with another turn. Send stop to interrupt it.' ].
-	loopProcess := [
-	               [ self runTurn: aString ] ensure: [
-		               loopProcess := nil ] ] newProcess.
+	self isBusy ifTrue: [ ^ KudzuError signal: 'Kudzu is busy with another turn. Send stop to interrupt it.' ].
+	loopProcess := [ [ self runTurn: aString ] ensure: [ loopProcess := nil ] ] newProcess.
 	loopProcess
 		priority: Processor userSchedulingPriority;
 		name: 'kudzu agent'.
@@ -176,11 +164,9 @@ KudzuAgent >> describeError: anError [
 							  stream
 								  lf;
 								  << '  ';
-								  <<
-									  ([ "A block's printString is its whole source; its method is enough."
+								  << ([ "A block's printString is its whole source; its method is enough."
 										   each isBlockContext
-											   ifTrue: [
-												   '[] in ' , each methodClass name , '>>' , each selector ]
+											   ifTrue: [ '[] in ' , each methodClass name , '>>' , each selector ]
 											   ifFalse: [ each printString ] ]
 										   on: Error
 										   do: [ :ex | '<frame>' ]) ] ] ]
@@ -232,10 +218,7 @@ KudzuAgent >> isBusy [
 { #category : 'jobs' }
 KudzuAgent >> jobAt: anId [
 
-	^ jobs
-		  at: anId asInteger
-		  ifAbsent: [
-		  KudzuError signal: 'No job with id ' , anId printString ]
+	^ jobs at: anId asInteger ifAbsent: [ KudzuError signal: 'No job with id ' , anId printString ]
 ]
 
 { #category : 'jobs' }
@@ -249,8 +232,7 @@ KudzuAgent >> jobsDescription [
 
 	jobs isEmpty ifTrue: [ ^ 'No jobs.' ].
 	^ String streamContents: [ :stream |
-			  (jobs values asSortedCollection: [ :a :b | a id <= b id ]) do: [
-					  :job |
+			  (jobs values asSortedCollection: [ :a :b | a id <= b id ]) do: [ :job |
 					  stream
 						  << job id printString;
 						  << ' ';
@@ -305,8 +287,7 @@ KudzuAgent >> pendingToolUses [
 
 	conversation isEmpty ifTrue: [ ^ #(  ) ].
 	(conversation last at: 'role') = 'assistant' ifFalse: [ ^ #(  ) ].
-	^ (self contentBlocksOf: conversation last) select: [ :block |
-		  (block at: 'type') = 'tool_use' ]
+	^ (self contentBlocksOf: conversation last) select: [ :block | (block at: 'type') = 'tool_use' ]
 ]
 
 { #category : 'jobs' }
@@ -314,11 +295,9 @@ KudzuAgent >> pruneJobs [
 	"Forget the oldest settled jobs. Suspended jobs stay until they are terminated."
 
 	| settled |
-	settled := (jobs values select: [ :job |
-		            #( #finished #failed #terminated ) includes: job state ])
-		           asSortedCollection: [ :a :b | a id <= b id ].
-	[ settled size > 50 ] whileTrue: [
-		jobs removeKey: settled removeFirst id ]
+	settled := (jobs values select: [ :job | #( #finished #failed #terminated ) includes: job state ]) asSortedCollection: [ :a :b |
+		           a id <= b id ].
+	[ settled size > 50 ] whileTrue: [ jobs removeKey: settled removeFirst id ]
 ]
 
 { #category : 'listeners' }
@@ -344,20 +323,17 @@ KudzuAgent >> request [
 		  on: KudzuApiError , NetworkError
 		  do: [ :ex |
 				  | delay |
-				  ((ex isKindOf: NetworkError) or: [ ex isRetryable ]) ifFalse: [
-					  ex pass ].
+				  ((ex isKindOf: NetworkError) or: [ ex isRetryable ]) ifFalse: [ ex pass ].
 				  attempt >= retryDelays size ifTrue: [ ex pass ].
 				  attempt := attempt + 1.
-				  delay := ((ex isKindOf: KudzuApiError) and: [
-					            ex retryAfter notNil ])
+				  delay := ((ex isKindOf: KudzuApiError) and: [ ex retryAfter notNil ])
 					           ifTrue: [ ex retryAfter ]
 					           ifFalse: [ retryDelays at: attempt ].
 				  self
 					  emit: #status
 					  text:
-						  'Retrying in ' , delay printString , ' s ('
-						  , attempt printString , '/' , retryDelays size printString
-						  , '): ' , ex messageText.
+					  'Retrying in ' , delay printString , ' s (' , attempt printString , '/' , retryDelays size printString , '): '
+					  , ex messageText.
 				  (Delay forMilliseconds: (delay * 1000) rounded) wait.
 				  ex retry ]
 ]
@@ -434,10 +410,7 @@ KudzuAgent >> runTurn: aString [
 				 do: [ :ex |
 						 self emit: #error text: (self describeError: ex).
 						 false ]) ifFalse: [ ^ self ] ].
-	self
-		emit: #status
-		text: 'Paused after ' , maxStepsPerTurn printString
-			, ' steps. Say "continue" to keep going.'
+	self emit: #status text: 'Paused after ' , maxStepsPerTurn printString , ' steps. Say "continue" to keep going.'
 ]
 
 { #category : 'conversation' }
@@ -454,8 +427,7 @@ KudzuAgent >> startConversation [
 				 ifTrue: [ grown ]
 				 ifFalse: [ kernel ]) add: (toolbox specFor: each) ].
 	shownTools := Dictionary new.
-	kernel , grown do: [ :spec |
-		shownTools at: (spec at: 'name') put: spec ].
+	kernel , grown do: [ :spec | shownTools at: (spec at: 'name') put: spec ].
 	tools := OrderedCollection new.
 	tools addAll: kernel.
 	model supportsToolSearch
@@ -474,14 +446,11 @@ KudzuAgent >> step [
 
 	| response stopReason content toolUses cutOff |
 	tools ifNil: [ self startConversation ].
-	(#( 'user' 'system' ) includes: (conversation last at: 'role'))
-		ifTrue: [ self updateTools ].
+	(#( 'user' 'system' ) includes: (conversation last at: 'role')) ifTrue: [ self updateTools ].
 	response := self request.
 	stopReason := response at: 'stop_reason' ifAbsent: [ nil ].
 	stopReason = 'refusal' ifTrue: [ "The API may stop a reply part-way for safety reasons. Don't keep the partial reply: sending it back would only be refused again."
-			self
-				emit: #status
-				text: 'The model stopped its reply (stop reason: refusal).'.
+			self emit: #status text: 'The model stopped its reply (stop reason: refusal).'.
 			^ false ].
 	content := response at: 'content' ifAbsent: [ #(  ) ].
 	content isEmpty ifTrue: [ ^ false ].
@@ -489,19 +458,12 @@ KudzuAgent >> step [
 			 at: 'role' put: 'assistant';
 			 at: 'content' put: content asArray;
 			 yourself).
-	content do: [ :block |
-			(block at: 'type') = 'text' ifTrue: [
-				self emit: #assistant text: (block at: 'text') ] ].
-	toolUses := content select: [ :block |
-		            (block at: 'type') = 'tool_use' ].
+	content do: [ :block | (block at: 'type') = 'text' ifTrue: [ self emit: #assistant text: (block at: 'text') ] ].
+	toolUses := content select: [ :block | (block at: 'type') = 'tool_use' ].
 	cutOff := stopReason = 'max_tokens'.
 	cutOff ifTrue: [
-			self
-				emit: #status
-				text:
-					'The reply reached the limit of ' , model maxTokens printString
-					,
-					' tokens and was cut off. Raise it with maxTokens: on the agent''s model if this keeps happening.' ].
+			self emit: #status text: 'The reply reached the limit of ' , model maxTokens printString
+				, ' tokens and was cut off. Raise it with maxTokens: on the agent''s model if this keeps happening.' ].
 	stopReason = 'pause_turn' ifTrue: [ "A server tool (tool search) paused the reply; sending the conversation back lets it go on."
 		^ true ].
 	toolUses isEmpty ifTrue: [ ^ false ].
@@ -557,8 +519,7 @@ KudzuAgent >> systemPrompt [
 				  cr;
 				  << '- Terminate suspended jobs once you are done with them.';
 				  cr;
-				  <<
-					  '- Keep results small: answer just what you need instead of printing large collections or whole classes.';
+				  << '- Keep results small: answer just what you need instead of printing large collections or whole classes.';
 				  cr;
 				  cr.
 			  s
@@ -591,8 +552,7 @@ KudzuAgent >> systemPrompt [
 			  s
 				  << '# Talking to the user';
 				  cr;
-				  <<
-					  'The user talks to you through a chat window or a Playground. Be concise, and say what you changed in the image.';
+				  << 'The user talks to you through a chat window or a Playground. Be concise, and say what you changed in the image.';
 				  cr ]
 ]
 
@@ -655,8 +615,7 @@ KudzuAgent >> truncate: aString [
 	^ aString size > limit
 		  ifTrue: [
 				  (aString first: limit) , '
-... (truncated; ' , (aString size - limit) printString
-				  , ' more characters)' ]
+... (truncated; ' , (aString size - limit) printString , ' more characters)' ]
 		  ifFalse: [ aString ]
 ]
 
@@ -675,9 +634,7 @@ KudzuAgent >> updateTools [
 						model supportsToolSearch
 							ifTrue: [
 									tools add: (self deferred: spec).
-									self
-										emit: #status
-										text: 'New tool ' , name , ', offered through tool search.' ]
+									self emit: #status text: 'New tool ' , name , ', offered through tool search.' ]
 							ifFalse: [
 									tools add: spec.
 									added add: name.
@@ -694,26 +651,19 @@ KudzuAgent >> updateTools [
 					           yourself.
 				conversation add: message ].
 	added isEmpty ifFalse: [
-			message
-				at: 'content'
-				put: (self contentBlocksOf: message) , { (Dictionary new
-						 at: 'type' put: 'text';
-						 at: 'text'
-						 put: 'New tools in your tools list: ' , (', ' join: added)
-							 , '. Call them as you call your other tools.';
-						 yourself) } ].
+			message at: 'content' put: (self contentBlocksOf: message) , { (Dictionary new
+					 at: 'type' put: 'text';
+					 at: 'text' put: 'New tools in your tools list: ' , (', ' join: added) , '. Call them as you call your other tools.';
+					 yourself) } ].
 	changed isEmpty ifTrue: [ ^ self ].
 	betas add: 'inline-tools-2026-09-15'.
 	"Nothing has answered this message yet, so an earlier definition of the same tool in it can simply be replaced."
 	blocks := (self contentBlocksOf: message) reject: [ :block |
 			          (block at: 'type') = 'tool_addition' and: [
 					          changed anySatisfy: [ :spec |
-							          ((block at: 'tool')
-								           at: 'definition'
-								           ifAbsent: [ nil ])
+							          ((block at: 'tool') at: 'definition' ifAbsent: [ nil ])
 								          ifNil: [ false ]
-								          ifNotNil: [ :definition |
-								          (definition at: 'name') = (spec at: 'name') ] ] ] ].
+								          ifNotNil: [ :definition | (definition at: 'name') = (spec at: 'name') ] ] ] ].
 	message at: 'content' put: blocks , (changed collect: [ :spec |
 				 Dictionary new
 					 at: 'type' put: 'tool_addition';
@@ -722,15 +672,12 @@ KudzuAgent >> updateTools [
 							  at: 'definition' put: spec;
 							  yourself);
 					 yourself ]) asArray.
-	self emit: #status text: 'Redefined '
-		, (', ' join: (changed collect: [ :spec | spec at: 'name' ])) , '.'
+	self emit: #status text: 'Redefined ' , (', ' join: (changed collect: [ :spec | spec at: 'name' ])) , '.'
 ]
 
 { #category : 'listeners' }
 KudzuAgent >> waitForListener: aBlock seconds: seconds [
 	"Wait until the listener aBlock has been given every event so far, or seconds have passed. Answer whether it has. Listeners run in processes of their own, so they can lag behind me."
 
-	^ (listeners
-		   detect: [ :each | each block == aBlock ]
-		   ifNone: [ ^ true ]) waitFor: seconds
+	^ (listeners detect: [ :each | each block == aBlock ] ifNone: [ ^ true ]) waitFor: seconds
 ]

@@ -37,8 +37,7 @@ KudzuListener >> deliver: anEvent [
 	[
 		[ block value: anEvent key value: anEvent value ]
 			on: Error
-			do: [ :ex | "A broken listener must not stop the events after this one."
-			 ] ] ensure: [ delivered := delivered + 1 ]
+			do: [ :ex | "A broken listener must not stop the events after this one." ] ] ensure: [ delivered := delivered + 1 ]
 ]
 
 { #category : 'emitting' }

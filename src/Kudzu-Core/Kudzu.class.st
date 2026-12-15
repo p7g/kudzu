@@ -43,6 +43,5 @@ Kudzu class >> open [
 Kudzu class >> openWith: aModel [
 	"Open a chat window on a new agent with aModel."
 
-	^ (Smalltalk at: #KudzuChatPresenter) openOn:
-		  (KudzuAgent model: aModel)
+	^ (Smalltalk at: #KudzuChatPresenter) openOn: (KudzuAgent model: aModel)
 ]

@@ -49,9 +49,7 @@ KudzuChatPresenter >> defaultLayout [
 KudzuChatPresenter >> format: aKind text: aString [
 
 	| text |
-	text := (aString size > 1500 and: [
-		         aKind == #tool or: [
-			         aKind == #result or: [ aKind == #error ] ] ])
+	text := (aString size > 1500 and: [ aKind == #tool or: [ aKind == #result or: [ aKind == #error ] ] ])
 		        ifTrue: [ (aString first: 1500) , ' ...' ]
 		        ifFalse: [ aString ].
 	aKind == #user ifTrue: [ ^ 'you: ' , text ].
@@ -108,8 +106,7 @@ KudzuChatPresenter >> submit: aText [
 	| text |
 	text := aText asString trimBoth.
 	text isEmpty ifTrue: [ ^ self ].
-	agent isBusy ifTrue: [
-		^ self append: '-- Still working. Wait, or press Stop.' ].
+	agent isBusy ifTrue: [ ^ self append: '-- Still working. Wait, or press Stop.' ].
 	input text: ''.
 	agent ask: text
 ]

@@ -42,8 +42,7 @@ KudzuClient >> apiKey [
 	^ apiKey ifNil: [
 			  Smalltalk os environment at: apiKeyVariable ifAbsent: [
 					  KudzuError signal: 'No API key. Set ' , apiKeyVariable
-						  ,
-						  ' before starting Pharo, or send apiKey: to the client (for example KudzuAnthropicClient default apiKey: ''...'')' ] ]
+						  , ' before starting Pharo, or send apiKey: to the client (for example KudzuAnthropicClient default apiKey: ''...'')' ] ]
 ]
 
 { #category : 'accessing' }
@@ -110,12 +109,9 @@ KudzuClient >> post: body to: aPath headers: headers [
 			url: baseUrl , aPath;
 			timeout: 600;
 			yourself.
-		headers keysAndValuesDo: [ :name :value |
-			http headerAt: name put: value ].
+		headers keysAndValuesDo: [ :name :value | http headerAt: name put: value ].
 		http
-			entity: (ZnEntity
-					 with: (STONJSON toString: body)
-					 type: ZnMimeType applicationJson);
+			entity: (ZnEntity with: (STONJSON toString: body) type: ZnMimeType applicationJson);
 			post.
 		response := http response ] ensure: [ http close ].
 	contents := response contents ifNil: [ '' ].
@@ -127,15 +123,10 @@ KudzuClient >> post: body to: aPath headers: headers [
 			^ KudzuApiError new
 				  statusCode: response code;
 				  retryAfter: (self retryAfterIn: response);
-				  signal:
-					  self apiName , ' error (HTTP ' , response code printString
-					  , '): ' , (json
-							   ifNil: [ contents first: (contents size min: 500) ]
-							   ifNotNil: [ self errorMessageIn: json ]) ].
+				  signal: self apiName , ' error (HTTP ' , response code printString , '): '
+					  , (json ifNil: [ contents first: (contents size min: 500) ] ifNotNil: [ self errorMessageIn: json ]) ].
 	json ifNil: [
-			KudzuError signal:
-				'Unreadable response (HTTP ' , response code printString , '): '
-				, (contents first: (contents size min: 500)) ].
+		KudzuError signal: 'Unreadable response (HTTP ' , response code printString , '): ' , (contents first: (contents size min: 500)) ].
 	^ json
 ]
 

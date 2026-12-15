@@ -14,8 +14,7 @@ Class {
 { #category : 'helpers' }
 KudzuJobTest >> indexOf: aSelector in: aJob [
 
-	^ aJob frames findFirst: [ :context |
-		  context isBlockContext not and: [ context selector = aSelector ] ]
+	^ aJob frames findFirst: [ :context | context isBlockContext not and: [ context selector = aSelector ] ]
 ]
 
 { #category : 'helpers' }
@@ -37,10 +36,7 @@ KudzuJobTest >> runJob: aString [
 { #category : 'helpers' }
 KudzuJobTest >> runJob: aString timeout: seconds [
 
-	^ self
-		  startJob: [ Smalltalk compiler evaluate: aString ]
-		  source: aString
-		  timeout: seconds
+	^ self startJob: [ Smalltalk compiler evaluate: aString ] source: aString timeout: seconds
 ]
 
 { #category : 'running' }
@@ -93,9 +89,7 @@ KudzuJobTest >> testEvalInFrameSeesTemporaries [
 
 	| job block inner |
 	job := self runJob: '| x | x := 41. x / 0'.
-	block := job
-		         evaluationBlockFor: 'x + 1'
-		         inFrameAt: (self indexOf: #DoIt in: job).
+	block := job evaluationBlockFor: 'x + 1' inFrameAt: (self indexOf: #DoIt in: job).
 	inner := self startJob: block source: 'x + 1' timeout: 5.
 	self assert: inner state equals: #finished.
 	self assert: inner result equals: 42
@@ -115,8 +109,7 @@ KudzuJobTest >> testFrameDescription [
 
 	| job description |
 	job := self runJob: 'KudzuTestTarget new answer'.
-	description := job frameDescriptionAt:
-		               (self indexOf: #compute in: job).
+	description := job frameDescriptionAt: (self indexOf: #compute in: job).
 	self assert: (description includesSubstring: 'compute').
 	self assert: (description includesSubstring: 'KudzuTestTarget')
 ]

@@ -23,9 +23,7 @@ KudzuResponsesClientTest >> assertWellFormed: aRequest [
 
 	| body input asked answered |
 	self assert: aRequest uri pathPrintString equals: '/v1/responses'.
-	self
-		assert: (aRequest headers at: 'Authorization')
-		equals: 'Bearer sk-test'.
+	self assert: (aRequest headers at: 'Authorization') equals: 'Bearer sk-test'.
 	body := self bodyOf: aRequest.
 	self assert: (body at: 'model') equals: agent model name.
 	self assert: (body at: 'max_output_tokens') isInteger.
@@ -36,12 +34,8 @@ KudzuResponsesClientTest >> assertWellFormed: aRequest [
 			self deny: (tool includesKey: 'defer_loading').
 			self assert: ((tool at: 'parameters') at: 'type') equals: 'object' ].
 	input := body at: 'input'.
-	asked := (input select: [ :item |
-		          (item at: 'type') = 'function_call' ]) collect: [ :item |
-		         item at: 'call_id' ].
-	answered := (input select: [ :item |
-		             (item at: 'type') = 'function_call_output' ]) collect: [
-		            :item | item at: 'call_id' ].
+	asked := (input select: [ :item | (item at: 'type') = 'function_call' ]) collect: [ :item | item at: 'call_id' ].
+	answered := (input select: [ :item | (item at: 'type') = 'function_call_output' ]) collect: [ :item | item at: 'call_id' ].
 	self assert: answered asSet equals: asked asSet
 ]
 
@@ -57,8 +51,7 @@ KudzuResponsesClientTest >> compileGrownTool: aDescription [
 	KudzuToolbox
 		compile: 'kzTestTool: input
 
-	<kudzuTool: ''kz_test_tool'' description: ''' , aDescription
-			, ''' parameters: #(  )>
+	<kudzuTool: ''kz_test_tool'' description: ''' , aDescription , ''' parameters: #(  )>
 	^ ''tested'''
 		classified: '*Kudzu-Tests'
 ]
@@ -67,8 +60,7 @@ KudzuResponsesClientTest >> compileGrownTool: aDescription [
 KudzuResponsesClientTest >> eventsOfKind: aSymbol [
 
 	self assert: (agent waitForListener: listener seconds: 5).
-	^ (events select: [ :each | each key = aSymbol ]) collect: [ :each |
-		  each value ]
+	^ (events select: [ :each | each key = aSymbol ]) collect: [ :each | each value ]
 ]
 
 { #category : 'helpers' }
@@ -126,16 +118,10 @@ KudzuResponsesClientTest >> respondTo: aRequest [
 	| body reply |
 	requests add: aRequest.
 	body := self bodyOf: aRequest.
-	script isEmpty ifTrue: [
-			^ self
-				  respondWithStatus: 400
-				  error: 'The test script has no more replies.' ].
+	script isEmpty ifTrue: [ ^ self respondWithStatus: 400 error: 'The test script has no more replies.' ].
 	reply := [ script removeFirst value: body ]
 		         on: Error , TestFailure
-		         do: [ :ex |
-				         ^ self
-					           respondWithStatus: 400
-					           error: 'The test script failed: ' , ex description ].
+		         do: [ :ex | ^ self respondWithStatus: 400 error: 'The test script failed: ' , ex description ].
 	(reply isDictionary and: [ reply includesKey: 'object' ]) ifFalse: [
 			reply := Dictionary new
 				         at: 'object' put: 'response';
@@ -145,9 +131,7 @@ KudzuResponsesClientTest >> respondTo: aRequest [
 	reply
 		at: 'id' put: 'resp_' , requests size printString;
 		at: 'model' put: (body at: 'model').
-	^ ZnResponse ok: (ZnEntity
-			   with: (STONJSON toString: reply)
-			   type: ZnMimeType applicationJson)
+	^ ZnResponse ok: (ZnEntity with: (STONJSON toString: reply) type: ZnMimeType applicationJson)
 ]
 
 { #category : 'helpers' }
@@ -176,23 +160,18 @@ KudzuResponsesClientTest >> setUp [
 	server := ZnServer on: 0.
 	server onRequestRespond: [ :request | self respondTo: request ].
 	server start.
-	agent := KudzuAgent model: (KudzuOpenResponsesModel
-			          named: 'test-model'
-			          client: (KudzuResponsesClient new
-					           baseUrl:
-						           'http://127.0.0.1:' , server port printString , '/v1';
-					           apiKey: 'sk-test';
-					           yourself)).
+	agent := KudzuAgent model: (KudzuOpenResponsesModel named: 'test-model' client: (KudzuResponsesClient new
+				           baseUrl: 'http://127.0.0.1:' , server port printString , '/v1';
+				           apiKey: 'sk-test';
+				           yourself)).
 	agent retryDelays: #( 0.01 0.01 ).
-	listener := agent addListener: [ :kind :text |
-		            events add: kind -> text ]
+	listener := agent addListener: [ :kind :text | events add: kind -> text ]
 ]
 
 { #category : 'helpers' }
 KudzuResponsesClientTest >> statusIncludes: aString [
 
-	^ (self eventsOfKind: #status) anySatisfy: [ :text |
-		  text includesSubstring: aString ]
+	^ (self eventsOfKind: #status) anySatisfy: [ :text | text includesSubstring: aString ]
 ]
 
 { #category : 'running' }
@@ -200,8 +179,7 @@ KudzuResponsesClientTest >> tearDown [
 
 	agent reset.
 	server stop.
-	(KudzuToolbox includesSelector: #kzTestTool:) ifTrue: [
-		KudzuToolbox removeSelector: #kzTestTool: ].
+	(KudzuToolbox includesSelector: #kzTestTool:) ifTrue: [ KudzuToolbox removeSelector: #kzTestTool: ].
 	super tearDown
 ]
 
@@ -213,25 +191,17 @@ KudzuResponsesClientTest >> testChangedToolIsRedefinedInTheToolsList [
 	script
 		add: [ :body |
 				self compileGrownTool: 'Two.'.
-				{ (self
-					 functionCall: 1
-					 name: 'eval'
-					 arguments: '{"code": "3 + 4"}') } ];
+				{ (self functionCall: 1 name: 'eval' arguments: '{"code": "3 + 4"}') } ];
 		add: [ :body |
 				| tool last |
-				tool := (body at: 'tools') detect: [ :each |
-						        (each at: 'name') = 'kz_test_tool' ].
+				tool := (body at: 'tools') detect: [ :each | (each at: 'name') = 'kz_test_tool' ].
 				self assert: (tool at: 'description') equals: 'Two.'.
 				self
 					assert: ((body at: 'tools') collect: [ :each | each at: 'name' ])
-					equals:
-						(((self bodyOf: requests first) at: 'tools') collect: [ :each |
-								 each at: 'name' ]).
+					equals: (((self bodyOf: requests first) at: 'tools') collect: [ :each | each at: 'name' ]).
 				last := (body at: 'input') last.
 				self assert: (last at: 'role') equals: 'developer'.
-				self assert:
-						(((last at: 'content') first at: 'text') includesSubstring:
-								 'kz_test_tool').
+				self assert: (((last at: 'content') first at: 'text') includesSubstring: 'kz_test_tool').
 				{ (self message: 'Done.') } ].
 	agent runTurn: 'Go.'.
 	self assert: script isEmpty.
@@ -250,9 +220,7 @@ KudzuResponsesClientTest >> testCutOffFunctionCallIsNotRun [
 					at: 'incomplete_details' put: (Dictionary new
 							 at: 'reason' put: 'max_output_tokens';
 							 yourself);
-					at: 'output'
-					put:
-					{ (self functionCall: 1 name: 'eval' arguments: '{"code": "3 +') };
+					at: 'output' put: { (self functionCall: 1 name: 'eval' arguments: '{"code": "3 +') };
 					yourself ];
 		add: [ :body |
 				| call output |
@@ -282,8 +250,7 @@ KudzuResponsesClientTest >> testFailedResponseEndsTurn [
 				yourself ].
 	agent runTurn: 'Hello'.
 	self assert: requests size equals: 1.
-	self assert: ((self eventsOfKind: #error) anySatisfy: [ :text |
-			 text includesSubstring: 'Something is wrong.' ])
+	self assert: ((self eventsOfKind: #error) anySatisfy: [ :text | text includesSubstring: 'Something is wrong.' ])
 ]
 
 { #category : 'tests' }
@@ -309,28 +276,17 @@ KudzuResponsesClientTest >> testNewToolIsLoaded [
 	script
 		add: [ :body |
 				self compileGrownTool: 'Answer tested.'.
-				{ (self
-					 functionCall: 1
-					 name: 'eval'
-					 arguments: '{"code": "3 + 4"}') } ];
+				{ (self functionCall: 1 name: 'eval' arguments: '{"code": "3 + 4"}') } ];
 		add: [ :body |
 				| tools |
 				tools := body at: 'tools'.
-				self
-					assert: tools allButLast
-					equals: ((self bodyOf: requests first) at: 'tools').
+				self assert: tools allButLast equals: ((self bodyOf: requests first) at: 'tools').
 				self assert: (tools last at: 'name') equals: 'kz_test_tool'.
 				self assert:
-						((((body at: 'input') last at: 'content') first at: 'text')
-							 includesSubstring:
-								 'New tools in your tools list: kz_test_tool').
+						((((body at: 'input') last at: 'content') first at: 'text') includesSubstring: 'New tools in your tools list: kz_test_tool').
 				{ (self functionCall: 2 name: 'kz_test_tool' arguments: '{}') } ];
 		add: [ :body |
-				self
-					assert:
-						((self itemsOf: body type: 'function_call_output') last at:
-								 'output')
-					equals: 'tested'.
+				self assert: ((self itemsOf: body type: 'function_call_output') last at: 'output') equals: 'tested'.
 				{ (self message: 'Done.') } ].
 	agent runTurn: 'Grow.'.
 	self assert: script isEmpty.
@@ -347,14 +303,9 @@ KudzuResponsesClientTest >> testNoToolSearch [
 	script add: [ :body | { (self message: 'Hi.') } ].
 	agent runTurn: 'Hi.'.
 	self assertWellFormed: requests first.
-	self deny:
-		(((self bodyOf: requests first) at: 'tools') anySatisfy: [ :tool |
-			 (tool at: 'name') = 'tool_search_tool_bm25' ]).
-	self assert:
-		(((self bodyOf: requests first) at: 'tools') anySatisfy: [ :tool |
-			 (tool at: 'name') = 'kz_test_tool' ]).
-	self deny: (((self bodyOf: requests first) at: 'instructions')
-			 includesSubstring: 'tool_search')
+	self deny: (((self bodyOf: requests first) at: 'tools') anySatisfy: [ :tool | (tool at: 'name') = 'tool_search_tool_bm25' ]).
+	self assert: (((self bodyOf: requests first) at: 'tools') anySatisfy: [ :tool | (tool at: 'name') = 'kz_test_tool' ]).
+	self deny: (((self bodyOf: requests first) at: 'instructions') includesSubstring: 'tool_search')
 ]
 
 { #category : 'tests' }
@@ -370,9 +321,7 @@ KudzuResponsesClientTest >> testRetriesRateLimit [
 	script add: [ :body | { (self message: 'Hi.') } ].
 	agent runTurn: 'Hello'.
 	self assert: count equals: 2.
-	self
-		assert: (self eventsOfKind: #assistant)
-		equals: #( 'Hi.' ) asOrderedCollection.
+	self assert: (self eventsOfKind: #assistant) equals: #( 'Hi.' ) asOrderedCollection.
 	self assert: (self statusIncludes: 'Responses API error (HTTP 429)')
 ]
 
@@ -386,12 +335,8 @@ KudzuResponsesClientTest >> testToolCallRoundTrip [
 				input := body at: 'input'.
 				self assert: input size equals: 1.
 				self assert: (input first at: 'role') equals: 'user'.
-				self
-					assert: ((input first at: 'content') first at: 'text')
-					equals: 'Add.'.
-				self
-					assert: (body at: 'include')
-					equals: #( 'reasoning.encrypted_content' ).
+				self assert: ((input first at: 'content') first at: 'text') equals: 'Add.'.
+				self assert: (body at: 'include') equals: #( 'reasoning.encrypted_content' ).
 				{
 					(self reasoning: 'Use eval.').
 					(self message: 'Adding.').
@@ -401,30 +346,17 @@ KudzuResponsesClientTest >> testToolCallRoundTrip [
 				input := body at: 'input'.
 				self
 					assert: (input collect: [ :item | item at: 'type' ]) asArray
-					equals:
-						#( 'message' 'reasoning' 'message' 'function_call'
-						   'function_call_output' ).
-				self
-					assert: (input second at: 'encrypted_content')
-					equals: 'opaque'.
+					equals: #( 'message' 'reasoning' 'message' 'function_call' 'function_call_output' ).
+				self assert: (input second at: 'encrypted_content') equals: 'opaque'.
 				self assert: (input third at: 'role') equals: 'assistant'.
-				self
-					assert: ((input third at: 'content') first at: 'type')
-					equals: 'output_text'.
-				self
-					assert: (input fourth at: 'arguments')
-					equals: '{"code": "3 + 4"}'.
+				self assert: ((input third at: 'content') first at: 'type') equals: 'output_text'.
+				self assert: (input fourth at: 'arguments') equals: '{"code": "3 + 4"}'.
 				self assert: (input fifth at: 'call_id') equals: 'call_1'.
-				self
-					assert:
-						((input fifth at: 'output') includesSubstring: 'Result: 7')
-					equals: true.
+				self assert: ((input fifth at: 'output') includesSubstring: 'Result: 7') equals: true.
 				{ (self message: 'Seven.') } ].
 	agent runTurn: 'Add.'.
 	self assert: script isEmpty.
 	requests do: [ :request | self assertWellFormed: request ].
-	self
-		assert: (self eventsOfKind: #assistant) asArray
-		equals: #( 'Adding.' 'Seven.' ).
+	self assert: (self eventsOfKind: #assistant) asArray equals: #( 'Adding.' 'Seven.' ).
 	self assert: (agent jobAt: 1) result equals: 7
 ]

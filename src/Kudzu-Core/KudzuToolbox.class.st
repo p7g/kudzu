@@ -42,14 +42,10 @@ KudzuToolbox >> eval: input [
 	parameters:
 		#( #( #code #string 'Smalltalk statements, as in a Playground. Temporaries are allowed (| a b |). The value of the last statement is the result.'
 		      #required )
-		   #( #timeout #number 'Seconds before the job is suspended. Default 30.'
-		      #optional ) )>
+		   #( #timeout #number 'Seconds before the job is suspended. Default 30.' #optional ) )>
 	| code |
 	code := input at: 'code'.
-	^ (agent
-		   runJob: [ Smalltalk compiler evaluate: code ]
-		   source: code
-		   timeout: (self timeoutFrom: input)) summary
+	^ (agent runJob: [ Smalltalk compiler evaluate: code ] source: code timeout: (self timeoutFrom: input)) summary
 ]
 
 { #category : 'tools' }
@@ -57,22 +53,14 @@ KudzuToolbox >> evalInFrame: input [
 
 	<kudzuTool: 'eval_in_frame' description:
 	'Evaluate Smalltalk code in the context of a frame of a suspended job, with access to that frame''s receiver (self), arguments and temporaries. It runs as a new job, which can itself be debugged.'
-	parameters: #( #( #job #integer 'Job id.' #required )
-		   #( #frame #integer 'Frame number from the stack. Default 1.'
-		      #optional )
-		   #( #code #string 'Smalltalk statements to evaluate in that frame.'
-		      #required )
-		   #( #timeout #number 'Seconds before the new job is suspended. Default 30.'
+	parameters: #( #( #job #integer 'Job id.' #required ) #( #frame #integer 'Frame number from the stack. Default 1.'
+		      #optional ) #( #code #string 'Smalltalk statements to evaluate in that frame.'
+		      #required ) #( #timeout #number 'Seconds before the new job is suspended. Default 30.'
 		      #optional ) )>
 	| code block |
 	code := input at: 'code'.
-	block := (self jobFrom: input)
-		         evaluationBlockFor: code
-		         inFrameAt: (self frameIndexFrom: input).
-	^ (agent
-		   runJob: block
-		   source: code
-		   timeout: (self timeoutFrom: input)) summary
+	block := (self jobFrom: input) evaluationBlockFor: code inFrameAt: (self frameIndexFrom: input).
+	^ (agent runJob: block source: code timeout: (self timeoutFrom: input)) summary
 ]
 
 { #category : 'tools' }
@@ -80,11 +68,9 @@ KudzuToolbox >> frame: input [
 
 	<kudzuTool: 'frame' description:
 	'Show one frame of a suspended job: its receiver and instance variables, its temporaries and arguments, and its method source with the current expression marked.'
-	parameters: #( #( #job #integer 'Job id.' #required )
-		   #( #frame #integer 'Frame number from the stack. Default 1.'
+	parameters: #( #( #job #integer 'Job id.' #required ) #( #frame #integer 'Frame number from the stack. Default 1.'
 		      #optional ) )>
-	^ (self jobFrom: input) frameDescriptionAt:
-		  (self frameIndexFrom: input)
+	^ (self jobFrom: input) frameDescriptionAt: (self frameIndexFrom: input)
 ]
 
 { #category : 'private' }
@@ -109,8 +95,7 @@ KudzuToolbox >> jobFrom: input [
 { #category : 'tools' }
 KudzuToolbox >> jobs: input [
 
-	<kudzuTool: 'jobs' description:
-	'List the current jobs and their states.' parameters: #(  )>
+	<kudzuTool: 'jobs' description: 'List the current jobs and their states.' parameters: #(  )>
 	^ agent jobsDescription
 ]
 
@@ -119,10 +104,9 @@ KudzuToolbox >> proceed: input [
 
 	<kudzuTool: 'proceed' description:
 	'Continue a suspended job. A job that timed out keeps running. A job suspended on a resumable exception (MessageNotUnderstood, Warning, Halt...) resumes it, so that the expression that signaled it answers the given value.'
-	parameters: #( #( #job #integer 'Job id.' #required )
-		   #( #value #string 'Smalltalk expression for the value to resume with. Default nil.'
-		      #optional )
-		   #( #timeout #number 'Seconds to wait before suspending the job again. Default 30.'
+	parameters:
+		#( #( #job #integer 'Job id.' #required ) #( #value #string 'Smalltalk expression for the value to resume with. Default nil.'
+		      #optional ) #( #timeout #number 'Seconds to wait before suspending the job again. Default 30.'
 		      #optional ) )>
 	| job |
 	job := self jobFrom: input.
@@ -135,8 +119,7 @@ KudzuToolbox >> restartFrame: input [
 
 	<kudzuTool: 'restart_frame' description:
 	'Unwind a suspended job to a frame, run that frame again from its beginning using the newest version of its method, and continue the job. This is how to fix and continue: recompile the broken method with eval, then restart its frame. The frames below it keep their state.'
-	parameters: #( #( #job #integer 'Job id.' #required )
-		   #( #frame #integer 'Frame number from the stack.'
+	parameters: #( #( #job #integer 'Job id.' #required ) #( #frame #integer 'Frame number from the stack.'
 		      #required ) #( #timeout #number 'Seconds to wait before suspending the job again. Default 30.'
 		      #optional ) )>
 	| job |
@@ -150,8 +133,8 @@ KudzuToolbox >> retry: input [
 
 	<kudzuTool: 'retry' description:
 	'Run the code of a job suspended on an exception again from the beginning, for example after fixing a method that it calls.'
-	parameters: #( #( #job #integer 'Job id.' #required )
-		   #( #timeout #number 'Seconds to wait before suspending the job again. Default 30.'
+	parameters:
+		#( #( #job #integer 'Job id.' #required ) #( #timeout #number 'Seconds to wait before suspending the job again. Default 30.'
 		      #optional ) )>
 	| job |
 	job := self jobFrom: input.
@@ -163,18 +146,14 @@ KudzuToolbox >> retry: input [
 KudzuToolbox >> returnFromFrame: input [
 
 	<kudzuTool: 'return_from_frame' description:
-	'Make a frame of a suspended job return a value to its caller, discarding the frames above it, and continue the job.'
-	parameters: #( #( #job #integer 'Job id.' #required )
-		   #( #frame #integer 'Frame number from the stack.'
-		      #required ) #( #value #string 'Smalltalk expression for the value to return. Default nil.'
-		      #optional )
-		   #( #timeout #number 'Seconds to wait before suspending the job again. Default 30.'
-		      #optional ) )>
+	'Make a frame of a suspended job return a value to its caller, discarding the frames above it, and continue the job.' parameters:
+	#( #( #job #integer 'Job id.' #required ) #( #frame #integer 'Frame number from the stack.' #required )
+	   #( #value #string 'Smalltalk expression for the value to return. Default nil.'
+	      #optional ) #( #timeout #number 'Seconds to wait before suspending the job again. Default 30.'
+	      #optional ) )>
 	| job |
 	job := self jobFrom: input.
-	job
-		returnFromFrameAt: (input at: 'frame') asInteger
-		value: (self valueFrom: input).
+	job returnFromFrameAt: (input at: 'frame') asInteger value: (self valueFrom: input).
 	^ (job waitFor: (self timeoutFrom: input)) summary
 ]
 
@@ -183,8 +162,7 @@ KudzuToolbox >> run: aToolName with: input [
 
 	| method |
 	method := self toolMethods
-		          detect: [ :each |
-		          (self toolPragmaOf: each) arguments first = aToolName ]
+		          detect: [ :each | (self toolPragmaOf: each) arguments first = aToolName ]
 		          ifNone: [ ^ 'Unknown tool: ' , aToolName ].
 	^ self perform: method selector with: input
 ]
@@ -213,8 +191,7 @@ KudzuToolbox >> specForPragma: aPragma [
 					 at: 'type' put: parameter second asString;
 					 at: 'description' put: parameter third;
 					 yourself).
-			(parameter size < 4 or: [ parameter fourth = #required ]) ifTrue: [
-				required add: parameter first asString ] ].
+			(parameter size < 4 or: [ parameter fourth = #required ]) ifTrue: [ required add: parameter first asString ] ].
 	^ Dictionary new
 		  at: 'name' put: aPragma arguments first;
 		  at: 'description' put: aPragma arguments second;
@@ -230,19 +207,16 @@ KudzuToolbox >> specForPragma: aPragma [
 KudzuToolbox >> stack: input [
 
 	<kudzuTool: 'stack' description:
-	'Show the live stack of a suspended job, top frame first. The frame numbers are what the other debugging tools take.'
-	parameters: #( #( #job #integer 'Job id.' #required )
-		   #( #count #integer 'How many frames to show. Default 30.'
-		      #optional ) )>
-	^ (self jobFrom: input) stackDescriptionLimit:
-		  (input at: 'count' ifAbsent: [ 30 ]) asInteger
+	'Show the live stack of a suspended job, top frame first. The frame numbers are what the other debugging tools take.' parameters:
+	#( #( #job #integer 'Job id.' #required ) #( #count #integer 'How many frames to show. Default 30.'
+	      #optional ) )>
+	^ (self jobFrom: input) stackDescriptionLimit: (input at: 'count' ifAbsent: [ 30 ]) asInteger
 ]
 
 { #category : 'tools' }
 KudzuToolbox >> terminate: input [
 
-	<kudzuTool: 'terminate' description:
-	'Terminate a job and forget it. Terminate suspended jobs once you are done with them.'
+	<kudzuTool: 'terminate' description: 'Terminate a job and forget it. Terminate suspended jobs once you are done with them.'
 	parameters: #( #( #job #integer 'Job id.' #required ) )>
 	| job |
 	job := self jobFrom: input.
@@ -259,18 +233,14 @@ KudzuToolbox >> timeoutFrom: input [
 { #category : 'specs' }
 KudzuToolbox >> toolMethods [
 
-	^ (self class methods select: [ :each |
-		   (self toolPragmaOf: each) notNil ]) asSortedCollection: [ :a :b |
+	^ (self class methods select: [ :each | (self toolPragmaOf: each) notNil ]) asSortedCollection: [ :a :b |
 		  a selector <= b selector ]
 ]
 
 { #category : 'specs' }
 KudzuToolbox >> toolPragmaOf: aCompiledMethod [
 
-	^ aCompiledMethod pragmas
-		  detect: [ :each |
-		  each selector = #kudzuTool:description:parameters: ]
-		  ifNone: [ nil ]
+	^ aCompiledMethod pragmas detect: [ :each | each selector = #kudzuTool:description:parameters: ] ifNone: [ nil ]
 ]
 
 { #category : 'specs' }

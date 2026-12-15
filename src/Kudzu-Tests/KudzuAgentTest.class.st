@@ -89,9 +89,7 @@ KudzuAgentTest >> testListenerGetsEventsInOrder [
 	block := agent addListener: [ :kind :text | received add: text ].
 	1 to: 200 do: [ :i | agent emit: #status text: i printString ].
 	self assert: (agent waitForListener: block seconds: 5).
-	self
-		assert: received asArray
-		equals: ((1 to: 200) collect: [ :i | i printString ]) asArray
+	self assert: received asArray equals: ((1 to: 200) collect: [ :i | i printString ]) asArray
 ]
 
 { #category : 'tests' }
@@ -118,9 +116,7 @@ KudzuAgentTest >> testToolSpecsEncodeAsJson [
 { #category : 'tests' }
 KudzuAgentTest >> testUnknownTool [
 
-	self assert:
-		((agent toolbox run: 'nope' with: Dictionary new)
-			 includesSubstring: 'Unknown tool')
+	self assert: ((agent toolbox run: 'nope' with: Dictionary new) includesSubstring: 'Unknown tool')
 ]
 
 { #category : 'tests' }
@@ -139,9 +135,7 @@ KudzuAgentTest >> testUserTextAfterInterruptedToolUse [
 	agent addUserText: 'hello'.
 	last := agent conversation last.
 	self assert: (last at: 'role') equals: 'user'.
-	self
-		assert: ((last at: 'content') first at: 'tool_use_id')
-		equals: 'toolu_1'.
+	self assert: ((last at: 'content') first at: 'tool_use_id') equals: 'toolu_1'.
 	self assert: ((last at: 'content') last at: 'text') equals: 'hello'
 ]
 
